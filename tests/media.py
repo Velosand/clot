@@ -7,6 +7,9 @@ root = Path(tempfile.mkdtemp(prefix="media-", dir=BUILD))
 result = run(BUILD / "render-test", root, check=False)
 assert result.returncode == 0, result.stderr.decode()
 print(result.stdout.decode(), end="")
+recovered, = root.glob("clot-recovered-*.mp4")
+assert inspect(recovered)["decoded"] == 1 and recovered.stat().st_mode & 0o777 == 0o600
+assert (root/"contested.mp4").read_bytes() == b"another writer"
 cases = [(1920, 60, "avc1", 20), (3840, 30, "avc1", 20), (1920, 24, "hvc1", 20),
          (1920, 59, "avc1", 20), (1920, 1, "avc1", 1)]
 for i, (w, fps, codec, count) in enumerate(cases):

@@ -26,6 +26,10 @@ With the published benchmark evidence and its matching binary, use
 The cut sheet, procedural graphics and synthesized score are deterministic.
 `make demo` calls the release binary's real `record_demo` tool over stdio. It
 saves a capture receipt with SHA-256 digests alongside the unedited MP4.
+For the animated launch take, at least 95% of output frames must use a
+fresh source image and no gap between complete deliveries may reach 100 ms.
+A failed take stays on disk for review. These checks are specific to the
+trailer. Static windows remain valid recording subjects.
 For another take, move both files aside or use
 `python3 tests/demo.py --out dist/another.mp4` and pass `--demo dist/another.mp4`
 to the renderer and to `python3 tests/verify.py`.

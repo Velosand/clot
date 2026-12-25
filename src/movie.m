@@ -236,11 +236,25 @@ static void Encoded(void *ref, void *token, OSStatus status, VTEncodeInfoFlags f
         self.failure = @"MP4 sample verification failed.";
         return;
     }
-    // Exclusive rename is atomic on the same volume. A competing writer or
-    // symlink at the final path is never overwritten.
-    if (chmod(_temp.fileSystemRepresentation, 0600) ||
-        renamex_np(_temp.fileSystemRepresentation, _settings.path.fileSystemRepresentation, RENAME_EXCL))
-        self.failure = [NSString stringWithFormat:@"Cannot save MP4 (%s).", strerror(errno)];
+    // The movie has passed verification. A late filename collision should
+    // cost neither writer its work. Both renames are exclusive and atomic.
+    const char *source = _temp.fileSystemRepresentation;
+    BOOL protected = chmod(source, 0600) == 0;
+    if (protected && !renamex_np(source, _settings.path.fileSystemRepresentation, RENAME_EXCL)) return;
+    NSString *name = [NSString stringWithFormat:@"clot-recovered-%@.mp4", NSUUID.UUID.UUIDString];
+    NSString *alternate =
+        [_settings.path.stringByDeletingLastPathComponent stringByAppendingPathComponent:name];
+    if (protected && !renamex_np(source, alternate.fileSystemRepresentation, RENAME_EXCL)) {
+        _settings.path = alternate;
+        return;
+    }
+    // If even the second rename fails, leave the take in its mode-0700
+    // directory and tell the caller where it is. Never delete a verified take.
+    _settings.path = _temp.path;
+    _privateDir = nil;
+    if (access(source, R_OK))
+        self.failure =
+            [NSString stringWithFormat:@"Cannot access the finished recording at %@.", _settings.path];
 }
 
 - (void)dealloc {

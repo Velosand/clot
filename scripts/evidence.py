@@ -40,7 +40,7 @@ def validate_take(result, media, seconds):
             "Inconsistent encoder or capture measurements.")
     v = media["visual_checks"]
     x = v["panel_initial_x"]
-    require(result["clicks"] == 3 and 1150 < x < 1330 and x - v["panel_zoom_x"] > 110
+    require(result["clicks"] == 3 and 1150 < x < 1330 and 900 < v["panel_zoom_x"] < x - 110
             and abs(x - v["panel_reset_x"]) < 12 and v["max_zoom_step_px"] < 35
             and v["max_reverse_step_px"] <= 3, "Missing or discontinuous click zoom.")
     require(v["red_probes_before"] > 90 and v["white_probes_after"] > 65 and v["white_probes_end"] > 100
@@ -48,14 +48,20 @@ def validate_take(result, media, seconds):
             and v["distinct_sample_hashes_first_second"] >= 12, "Missing or frozen Forma artwork.")
 
 
+def validate_demo(proof):
+    require(proof["tool"] == "record_demo" and proof["take"]["input"] == "demo"
+            and proof["take"]["pointer_frames"] == 600, "Expected the built-in MCP demo.")
+    validate_take(proof["take"], proof["decode"], 10)
+    require(proof["decode"]["fresh_fraction"] >= .95 and proof["take"]["largest_source_gap_ms"] < 100,
+            "Demo source stuttered. Keep this take for inspection and record a new one for the trailer.")
+
+
 def capture(path, binary, proof=None):
     if proof is None:
         proof = json.loads(path.with_suffix(".capture.json").read_text())
     require(proof["binary_sha256"] == sha(binary) and proof["demo_sha256"] == sha(path)
             and proof["take"]["bytes"] == path.stat().st_size, "Capture, receipt and release do not match.")
-    require(proof["tool"] == "record_demo" and proof["take"]["input"] == "demo"
-            and proof["take"]["pointer_frames"] == 600, "Expected the built-in MCP demo.")
-    validate_take(proof["take"], proof["decode"], 10)
+    validate_demo(proof)
     return proof
 
 

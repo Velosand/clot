@@ -38,7 +38,7 @@ static NSRect Swatch(int i) {
     return NSMakeRect(804 + 55 * i, 444, 42, 42);
 }
 static NSRect Expand(void) {
-    return NSMakeRect(697, 91, 40, 40);
+    return NSMakeRect(697, 315, 40, 40);
 }
 
 // Project a closed tube with depth-sorted contour rings. Recompute the curve,
@@ -68,7 +68,7 @@ static V3 Project(double phase, int old, int current, double blend, double t) {
     return (V3){x * cos(roll) - v * sin(roll), x * sin(roll) + v * cos(roll),
                 y * sin(pitch) + z * cos(pitch)};
 }
-static void Sculpture(CGContextRef ctx, CGPoint center, double size, int old, int current, double blend,
+static void Sculpture(CGContextRef ctx, CGPoint center, double expand, int old, int current, double blend,
                       double t, NSColor *color) {
     enum { count = 144 };
     Rib ribs[count];
@@ -90,7 +90,9 @@ static void Sculpture(CGContextRef ctx, CGPoint center, double size, int old, in
         left = fmin(left, r.x - w);
         right = fmax(right, r.x + w);
     }
-    size = fmin(size, 447 / (hi - lo));
+    // Fit the whole sculpture in the preview as the inspector slides away.
+    double size = fmin(264 + 15 * expand, (447 - 48 * expand) / (hi - lo));
+    size = fmin(size, (620 - 110 * expand) / (right - left));
     center.x -= size * (left + right) * .5;
     center.y -= size * (hi + lo) * .5;
     qsort(ribs, count, sizeof(Rib), Order);
@@ -168,8 +170,8 @@ static void Slider(NSString *title, NSString *value, double y, double progress) 
     double a = Ease((t - .39) / .84), b = Ease((t - 3.23) / .77), c = Ease((t - 5.92) / 1.04),
            d = Ease((t - 8.32) / .97);
     double x = 451 + 493 * a - 64 * b - 163 * c + 157 * d;
-    double y = 371 - 148 * a - 72 * sin(M_PI * a) + 242 * b + 13 * sin(M_PI * b) - 354 * c +
-               62 * sin(M_PI * c) + 144 * d;
+    double y = 371 - 148 * a - 72 * sin(M_PI * a) + 242 * b + 13 * sin(M_PI * b) - 130 * c +
+               44 * sin(M_PI * c) - 80 * d;
     NSEvent * (^event)(NSEventType) = ^NSEvent *(NSEventType type) {
         return [NSEvent mouseEventWithType:type
                                   location:NSMakePoint(x, DemoH - y)
@@ -255,17 +257,18 @@ static void Slider(NSString *title, NSString *value, double y, double progress) 
         for (int x = 36; x < width - 30; x += 26)
             CGContextFillRect(ctx, CGRectMake(x, y, 1.2, 1.2));
     NSColor *ink = (@[ red, white, Ink(0xaaaaaa), Ink(0x555555) ])[_color];
-    Sculpture(ctx, CGPointMake(width * .5, 358), 264 + 15 * expand, _previous, _shape,
+    Sculpture(ctx, CGPointMake(width * .5, 358 - 23 * expand), expand, _previous, _shape,
               Ease((self.time - _change) / .67), self.time, ink);
     Type([NSString stringWithFormat:@"0%d  /  %@", _shape + 1, [names[_shape] uppercaseString]], 35, 102, 14,
          NSFontWeightMedium, white, YES);
-    double x = width - 53;
-    Box(NSMakeRect(x - 20, 91, 40, 40), 10, Ink(0x242426));
+    NSRect button = NSOffsetRect(Expand(), width - 770, 0);
+    double x = NSMidX(button), y = NSMidY(button);
+    Box(button, 10, Ink(0x242426));
     for (int i = -1; i <= 1; i += 2) {
-        Line(x + i * 7, 111 - i * 7, x + i * 7, 111 - i, 1.6, white);
-        Line(x + i * 7, 111 - i * 7, x + i, 111 - i * 7, 1.6, white);
+        Line(x + i * 7, y - i * 7, x + i * 7, y - i, 1.6, white);
+        Line(x + i * 7, y - i * 7, x + i, y - i * 7, 1.6, white);
     }
-    Line(x - 7, 118, x + 7, 104, 1.6, white);
+    Line(x - 7, y + 7, x + 7, y - 7, 1.6, white);
     Box(NSMakeRect(35, 608, 4, 15), 1, white);
     Box(NSMakeRect(43, 608, 4, 15), 1, white);
     Box(NSMakeRect(68, 614, width - 218, 3), 1, Ink(0x414143));

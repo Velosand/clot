@@ -329,11 +329,14 @@ static int Human(NSString *op, NSDictionary *args) {
                    OneLine(row[@"title"], 76).UTF8String);
         }
     } else {
+        if ([r[@"recovered"] boolValue])
+            fprintf(stderr, "clot: requested path unavailable. Saved the recording at a recovery path.\n");
         if (r[@"warning"])
             fprintf(stderr, "clot: saved a partial recording. %s\n", [r[@"warning"] UTF8String]);
+        NSString *capture = [r[@"fresh_output_frames"] integerValue] <= 1 ? @"idle" : Rate(r[@"capture_fps"]);
         printf("✓ %s\n  %.2f s  ·  %d×%d  ·  %s capture / %s encode fps  ·  %.2f MB\n",
                [r[@"path"] UTF8String], [r[@"duration_s"] doubleValue], [r[@"width"] intValue],
-               [r[@"height"] intValue], Rate(r[@"capture_fps"]).UTF8String, Rate(r[@"encode_fps"]).UTF8String,
+               [r[@"height"] intValue], capture.UTF8String, Rate(r[@"encode_fps"]).UTF8String,
                [r[@"bytes"] doubleValue] / 1e6);
     }
     return r[@"error"] ? 1 : 0;

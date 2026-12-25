@@ -42,7 +42,20 @@
     }
     CVPixelBufferRef pixels = CMSampleBufferGetImageBuffer(sample);
     if (!pixels || !status || status.integerValue != SCFrameStatusComplete) {
-        _failure = [NSString stringWithFormat:@"Capture interrupted (ScreenCaptureKit status %@).", status];
+        switch ((SCFrameStatus)status.integerValue) {
+        case SCFrameStatusStopped:
+            _failure = @"The selected source closed or stopped sharing.";
+            break;
+        case SCFrameStatusBlank:
+            _failure = @"The screen went blank.";
+            break;
+        case SCFrameStatusSuspended:
+            _failure = @"macOS suspended screen capture.";
+            break;
+        default:
+            _failure = @"ScreenCaptureKit stopped sending usable frames.";
+            break;
+        }
         return;
     }
     if (_latest) CVPixelBufferRelease(_latest);
@@ -110,6 +123,7 @@
                                                 backing:NSBackingStoreBuffered
                                                   defer:NO];
         _window.releasedWhenClosed = NO;
+        _window.animationBehavior = NSWindowAnimationBehaviorNone;
         _window.ignoresMouseEvents = YES;
         _studio = [[Studio alloc] initWithFrame:NSMakeRect(0, 0, DemoW, DemoH)];
         _window.contentView = _studio;
@@ -220,12 +234,14 @@ static CGEventRef Click(CGEventTapProxy proxy, CGEventType type, CGEventRef even
     if (_settings.human && !_tap)
         _clickSerial =
             CGEventSourceCounterForEventType(kCGEventSourceStateCombinedSessionState, kCGEventLeftMouseDown);
-    if (!_studio) {
-        _stopButton = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
-        _stopButton.button.title = @"◼ Stop clot";
-        _stopButton.button.target = self;
-        _stopButton.button.action = @selector(stopFromMenu:);
-    }
+    _stopButton = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
+    NSStatusBarButton *button = _stopButton.button;
+    button.font = [NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightMedium];
+    button.title = @"◼ Stop clot  00:00:00";
+    button.accessibilityLabel = @"Stop clot recording";
+    button.toolTip = @"Stop recording · minutes, seconds, frames";
+    button.target = self;
+    button.action = @selector(stopFromMenu:);
 }
 
 - (NSDictionary *)begin:(Settings *)settings {
@@ -289,11 +305,8 @@ static CGEventRef Click(CGEventTapProxy proxy, CGEventType type, CGEventRef even
     }
 }
 
-- (void)samplePointer:(double)t {
+- (void)samplePointer {
     if (_studio) {
-        [_studio advance:t];
-        [_studio display];
-        [CATransaction flush];
         [self cue:_studio.pointer click:_studio.clicks > _clicks];
     } else if (_settings.human) {
         CGEventRef event = CGEventCreate(NULL);
@@ -320,6 +333,10 @@ static CGEventRef Click(CGEventTapProxy proxy, CGEventType type, CGEventRef even
     }
     double t = _movie.submitted * dt;
     if (elapsed < t) return;
+    // Let an active source finish a pending delivery before reusing a frame.
+    // Keep servicing the run loop and never move the next frame's deadline.
+    if (_captured == _lastCount && now - _lastSource < .065 && elapsed < t + fmin(.006, dt * .36))
+        return;
     if (elapsed - t > dt) _late++;
     if (elapsed - t > 1.5) {
         _failure = @"Cannot maintain the requested rate. Try a lower resolution or frame rate.";
@@ -340,7 +357,12 @@ static CGEventRef Click(CGEventTapProxy proxy, CGEventType type, CGEventRef even
             return;
         }
     }
-    [self samplePointer:t];
+    // Keep the frame clock and the local stop control visible during agent
+    // recordings too. A single-window capture never contains the menu bar.
+    NSInteger frame = _movie.submitted, seconds = frame / _settings.fps;
+    _stopButton.button.title = [NSString stringWithFormat:@"◼ Stop clot  %02ld:%02ld:%02ld",
+                                (long)(seconds / 60), (long)(seconds % 60), (long)(frame % _settings.fps)];
+    [self samplePointer];
     if (_captured != _lastCount) _fresh++;
     _lastCount = _captured;
     double w = _settings.width, h = _settings.height;
@@ -364,6 +386,13 @@ static CGEventRef Click(CGEventTapProxy proxy, CGEventType type, CGEventRef even
             return [self->_renderer paint:c from:self->_latest to:output];
         }])
         _done = YES;
+    if (_studio && !_done && (!_limit || _movie.submitted < _limit)) {
+        // The first view was drawn before opening the stream. Give the next
+        // real AppKit update a full frame to reach ScreenCaptureKit.
+        [_studio advance:_movie.submitted * dt];
+        [_studio display];
+        [CATransaction flush];
+    }
 }
 
 - (NSDictionary *)end {
@@ -377,6 +406,11 @@ static CGEventRef Click(CGEventTapProxy proxy, CGEventType type, CGEventRef even
         _summary[@"warning"] = _failure;
     [_movie finish];
     if (_movie.failure) return Problem(_movie.failure);
+    if (![_settings.path isEqual:_summary[@"path"]]) {
+        _summary[@"requested_path"] = _summary[@"path"];
+        _summary[@"path"] = _settings.path;
+        _summary[@"recovered"] = @YES;
+    }
     NSInteger n = _movie.written;
     double capSpan = _lastSource - _firstSource, encSpan = _movie.lastOutput - _movie.firstOutput;
     NSNumber *bytes = [NSFileManager.defaultManager attributesOfItemAtPath:_settings.path

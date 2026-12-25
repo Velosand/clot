@@ -18,7 +18,17 @@ def reject(operation):
 
 
 baseline = read("demo")
-evidence.validate_take(baseline["take"], baseline["decode"], 10)
+evidence.validate_demo(baseline)
+stutter = deepcopy(baseline)
+stutter["take"]["largest_source_gap_ms"] = 450
+reject(lambda: evidence.validate_demo(stutter))
+stutter["take"]["largest_source_gap_ms"] = baseline["take"]["largest_source_gap_ms"]
+stutter["take"].update(fresh_output_frames=540, reused_frames=60)
+stutter["decode"]["fresh_fraction"] = .9
+reject(lambda: evidence.validate_demo(stutter))
+missing = deepcopy(baseline)
+missing["decode"]["visual_checks"]["panel_zoom_x"] = -1
+reject(lambda: evidence.validate_take(missing["take"], missing["decode"], 10))
 for section, key in [("take", "hardware"), ("take", "capture_fps"),
                      ("decode", "visual_checks"), ("decode", "reader_complete")]:
     broken = deepcopy(baseline)

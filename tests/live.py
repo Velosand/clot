@@ -20,7 +20,8 @@ def verify(label, data, frames=None, playback=False, motion=False):
     info = checked_take(data, expected=frames, playback=playback, folder=folder)
     if motion:
         info["opening"] = opening(json.loads((folder/"decode.json").read_text()))
-    checks[label] = dict(take={k: v for k, v in data.items() if k not in ("path", "window_id", "recording_id")},
+    private = {"path", "requested_path", "window_id", "recording_id"}
+    checks[label] = dict(take={k: v for k, v in data.items() if k not in private},
                          decode=info)
     print(f"ok • {label} • {data['frames']} frames, {data['clicks']} clicks", flush=True)
 
@@ -103,6 +104,17 @@ with Fixture() as window:
         c.p.stdin.write(b'"method":"ping"}\n')
         assert c.read()["id"] == 123
         verify("MCP partial-line timeout", c.call("stop_recording"), 30)
+        # A writer can claim an absent path while we are still recording.
+        claimed = root / "claimed.mp4"
+        c.call("start_recording", dict(window_id=window.wid, out=claimed.name))
+        claimed.write_bytes(b"other writer")
+        time.sleep(.35)
+        saved = c.call("stop_recording")
+        alternate = Path(saved["path"])
+        assert saved["recovered"] is True and Path(saved["requested_path"]) == claimed
+        assert alternate.parent == root and alternate.name.startswith("clot-recovered-")
+        assert claimed.read_bytes() == b"other writer" and c.call("stop_recording") == saved
+        verify("MCP late filename collision preserves both files", saved)
         deferred = c.request("tools/call", dict(name="record_demo", arguments=dict(duration=1.6, out="deferred.mp4")))
         assert c.rpc("ping")["result"] == {}
         message = c.read()

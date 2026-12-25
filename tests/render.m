@@ -128,7 +128,8 @@ static void CheckExclusiveSave(NSString *dir, Renderer *r, CVPixelBufferRef src)
         s.width = 1920;
         s.height = 1080;
         s.fps = 60;
-        s.path = [dir stringByAppendingPathComponent:@"contested.mp4"];
+        NSString *original = [dir stringByAppendingPathComponent:@"contested.mp4"];
+        s.path = original;
         NSData *marker = [@"another writer" dataUsingEncoding:NSUTF8StringEncoding];
         Movie *m = [[Movie alloc] initWithSettings:s];
         Scene scene = {.box = CGRectMake(200, 80, 1520, 920), .cursor = {-1, -1}, .zoom = 1, .clickAge = 3};
@@ -137,9 +138,10 @@ static void CheckExclusiveSave(NSString *dir, Renderer *r, CVPixelBufferRef src)
         }]);
         assert([marker writeToFile:s.path options:NSDataWritingWithoutOverwriting error:NULL]);
         [m finish];
-        assert([m.failure containsString:@"Cannot save MP4"]);
-        assert([[NSData dataWithContentsOfFile:s.path] isEqualToData:marker]);
-        puts("ok • a competing writer cannot be overwritten at finalization");
+        assert(!m.failure && [s.path.lastPathComponent hasPrefix:@"clot-recovered-"]);
+        assert([[NSData dataWithContentsOfFile:original] isEqualToData:marker]);
+        assert([NSFileManager.defaultManager fileExistsAtPath:s.path]);
+        puts("ok • a filename race preserves both the other writer and the verified take");
     }
 }
 

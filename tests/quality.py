@@ -28,11 +28,12 @@ def measure(rows, fps=60):
     end_white = median(series(8.9, 9.5, 4))
     unique = len(set(series(.15, 1.15, 6)))
     # Probe continuously inside the selected window, not the red backdrop.
-    assert 1150 < initial < 1330 and initial-zoom > 110 and abs(initial-reset) < 12, (initial, zoom, reset)
+    assert 1150 < initial < 1330 and 900 < zoom < initial-110 and abs(initial-reset) < 12, (initial, zoom, reset)
     assert red > 90 and white > 65 and end_white > 100 and end_red < red*.25, (red, white, end_red, end_white)
     assert unique >= 12, f"Nearly static artwork: {unique} distinct sampled frames in the first second"
     a = series(1.3, 2.3, 2)
-    deltas = [v-u for u, v in zip(a, a[1:]) if u >= 0 and v >= 0]
+    assert all(x > 900 for x in series(1.3, 2.45, 2)), "Missing panel edge during zoom"
+    deltas = [v-u for u, v in zip(a, a[1:])]
     assert deltas and max(map(abs, deltas)) < 35 and max(deltas) <= 3, deltas
     return dict(panel_initial_x=initial, panel_zoom_x=zoom, panel_reset_x=reset,
                 max_zoom_step_px=max(map(abs, deltas)), max_reverse_step_px=max(0, max(deltas)),
