@@ -1,9 +1,10 @@
 #import "../src/clot.h"
 #import <poll.h>
+#import <AVFoundation/AVFoundation.h>
 
 // Separate process. The test driver advances the app and receives the position
 // of the resulting local mouse event. It can only animate this specific view.
-int main(void) {
+int main(int argc, const char **argv) {
     @autoreleasepool {
         id activity =
             [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep
@@ -26,6 +27,15 @@ int main(void) {
         [w orderBack:nil];
         [w display];
         [CATransaction flush];
+        // An optional low-level signal belongs to this window's process.
+        // Leave the system volume and device settings alone.
+        AVAudioPlayer *player = nil;
+        if (argc == 2) {
+            player = [[AVAudioPlayer alloc] initWithContentsOfURL:[NSURL fileURLWithPath:@(argv[1])]
+                                                            error:NULL];
+            player.numberOfLoops = -1;
+            if (![player play]) return 2;
+        }
         printf("%ld\n", w.windowNumber);
         fflush(stdout);
         double until = Now() + 75;
@@ -51,6 +61,7 @@ int main(void) {
                 fflush(stdout);
             }
         }
+        [player stop];
         [w close];
         [NSProcessInfo.processInfo endActivity:activity];
         return 0;

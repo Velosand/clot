@@ -4,7 +4,7 @@ OBJC := -Os -fobjc-arc -Wall -Wextra -Wno-unused-parameter -Wno-c23-extensions -
 MEDIA := -framework Foundation -framework AVFoundation -framework AppKit -framework CoreGraphics -framework CoreMedia -framework CoreVideo -framework VideoToolbox -framework ImageIO -framework QuartzCore
 NATIVE := $(MEDIA) -framework ApplicationServices -framework Metal -framework ScreenCaptureKit
 SRC := $(wildcard src/*.blood src/*.m src/*.h src/*.metal)
-.PHONY: all bootstrap release check test test-media test-live test-clients test-soundtrack benchmark-idle benchmark demo film verify
+.PHONY: all bootstrap release check test test-media test-live test-audio test-mic benchmark-audio test-clients test-soundtrack benchmark-idle benchmark demo film verify
 
 all: release
 
@@ -39,7 +39,7 @@ test: release check .build/motion
 .build/fixture: tests/fixture.m src/demo.m src/clot.h | .build
 	$(CC) $(OBJC) tests/fixture.m src/demo.m $(NATIVE) -o $@
 
-.build/render-test: tests/render.m src/movie.m src/render.m src/demo.m src/targets.m src/clot.h src/composite.metal src/motion.h | .build
+.build/render-test: tests/render.m src/movie.m src/audio.m src/audio.h src/render.m src/demo.m src/targets.m src/clot.h src/composite.metal src/motion.h | .build
 	$(CC) $(OBJC) $(filter %.m,$^) $(NATIVE) -o $@
 
 .build/inspect: tests/inspect.m | .build
@@ -48,7 +48,10 @@ test: release check .build/motion
 .build/play: tests/play.m | .build
 	$(CC) $(OBJC) $< $(MEDIA) -o $@
 
-test-media: .build/render-test .build/inspect .build/play
+.build/mix-test: tests/mix.m src/audio.m src/audio.h src/clot.h | .build
+	$(CC) $(OBJC) $(filter %.m,$^) $(NATIVE) -o $@
+
+test-media: .build/render-test .build/inspect .build/play .build/mix-test
 	python3 tests/media.py
 
 test-clients: release | .build
@@ -59,6 +62,12 @@ test-soundtrack: release .build/inspect
 
 test-live: release .build/fixture .build/inspect .build/play
 	python3 tests/live.py
+
+test-audio test-mic: release .build/fixture .build/inspect .build/play
+	python3 tests/audio.py $(if $(filter test-mic,$@),--microphone)
+
+benchmark-audio: release .build/fixture .build/inspect
+	python3 tests/benchmark_audio.py
 
 benchmark-idle: release | .build
 	python3 tests/idle.py

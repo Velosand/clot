@@ -15,7 +15,7 @@ codesign --verify --strict "$stage/clot"
 test "$(lipo -archs "$stage/clot")" = arm64
 xcrun vtool -show-build "$stage/clot" | grep -Eq 'minos 15\.0$'
 size=$(stat -f %z "$stage/clot")
-[ "$size" -lt 500000 ] || { echo "Release exceeds budget ($size bytes)." >&2; exit 1; }
+[ "$size" -lt 400000 ] || { echo "Release exceeds budget ($size bytes)." >&2; exit 1; }
 if otool -L "$stage/clot" | tail -n +2 | grep -Ev '^[[:space:]]+/(usr/lib|System/Library)/'; then
     echo 'Found a non-system dynamic dependency.' >&2
     exit 1

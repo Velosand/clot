@@ -66,7 +66,7 @@ static NSDictionary *Sound(AVAsset *a, AVAssetTrack *track) {
             CFRelease(s);
         }
     }
-    if (!n || !peak || r.status != AVAssetReaderStatusCompleted) abort();
+    if (!n || r.status != AVAssetReaderStatusCompleted) abort();
     return @{
         @"codec" : Codec(track),
         @"rate_hz" : @(rate),
@@ -74,8 +74,9 @@ static NSDictionary *Sound(AVAsset *a, AVAssetTrack *track) {
         @"channels" : @(channels),
         @"start_s" : @(start),
         @"end_s" : @(last),
-        @"sample_peak_dbfs" : @(20 * log10(peak)),
-        @"rms_dbfs" : @(10 * log10(energy / n))
+        @"sample_peak_dbfs" : peak ? @(20 * log10(peak)) : NSNull.null,
+        @"rms_dbfs" : energy ? @(10 * log10(energy / n)) : NSNull.null,
+        @"duration_s" : @(CMTimeGetSeconds(track.timeRange.duration))
     };
 }
 
@@ -181,6 +182,7 @@ int main(int argc, const char **argv) {
             @"width" : @(track.naturalSize.width),
             @"height" : @(track.naturalSize.height),
             @"duration_s" : @(CMTimeGetSeconds(a.duration)),
+            @"video_duration_s" : @(CMTimeGetSeconds(track.timeRange.duration)),
             @"fps" : @(track.nominalFrameRate),
             @"decoded" : @(n),
             @"bytes" : [NSFileManager.defaultManager attributesOfItemAtPath:file error:NULL][NSFileSize],

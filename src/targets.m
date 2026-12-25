@@ -139,10 +139,10 @@ SCWindow *Choose(NSArray<SCWindow *> *windows, BOOL agent, NSString **error) {
     NSAlert *alert = [NSAlert new];
     alert.messageText = @"Choose a window for clot";
     alert.informativeText =
-        agent
-            ? @"Allow one recording of this window. Start within 5 minutes. The take can run up to 10 "
-              @"minutes. Use Stop clot in the menu bar to finish early."
-            : @"Only this window will be recorded. Use Stop clot in the menu bar or press Ctrl-C to finish.";
+        agent ? @"Allow one recording of this window within 5 minutes, for up to 10 minutes. An agent may "
+                @"include app audio or an authorized microphone. Use Stop clot to finish early."
+              : @"Video is limited to this window. App audio may include other windows. Use Stop clot or "
+                @"Ctrl-C to finish.";
     NSPopUpButton *popup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 410, 28) pullsDown:NO];
     for (SCWindow *w in windows) {
         NSString *label =

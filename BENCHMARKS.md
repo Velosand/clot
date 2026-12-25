@@ -6,7 +6,60 @@ an Apple M5 Pro with 48 GiB of unified memory. The toolchain was Blood 0.0.19
 (#54f5e63e), Apple clang 21.0.0 and the macOS 26.5 SDK. No macOS 15 runtime,
 Intel machine or fresh user account was tested.
 
-## Footprint
+## v0.2.0 audio
+
+<!-- audio:start -->
+The stripped, ad hoc signed arm64 executable is **368,272 bytes**
+(+18,032 bytes versus v0.1.0). On an Apple M5 Pro running macOS 26.5.2,
+three six-second 1080p60 runs per mode gave these recorder RSS values.
+
+| Audio | Median RSS | Sampled peak |
+| --- | ---: | ---: |
+| Off (default) | 56.44 MiB | 57.08 MiB |
+| System, stereo AAC | 61.79 MiB | 62.52 MiB |
+
+System audio added **5.35 MiB** at the median.
+
+The live system test decoded 180 H.264 frames and 144,000
+stereo AAC frames at 48 kHz. The video and audio tracks differed by
+**0.000 ms**. Default, system, mic and mixed takes all played to the end
+with zero stalls and zero invalid video timestamps.
+
+[Live decode and playback](benchmarks/audio.json) · [RSS samples](benchmarks/audio-rss.json)
+
+SHA-256 of `dist/clot` is `155a00b769dafbbde413780e8ad2f7d1b8453ec3ad1199c7b1f892bb6efa7c74`.
+<!-- audio:end -->
+
+For each six-second run, a fresh `clot mcp` process recorded an animated
+window in a separate test app at 1080p60 H.264. The driver sent the same
+pointer and click sequence in both modes. The app made no sound for the
+RSS comparison. System runs still received real ScreenCaptureKit PCM and
+encoded stereo AAC. The driver sampled just the recorder with
+`/bin/ps -o rss= -p PID` every 125 ms. Each reported median is the median
+of three per-run medians. Peaks are the highest individual samples.
+The sample excludes the fixture, WindowServer and system-wide GPU memory.
+
+For a separate signal test, the fixture played distinct low-level tones in
+the left and right channels. The test decoded the start and end of the AAC
+track and checked both frequencies. Playback used a muted offscreen AVPlayer
+at normal speed. Mic checks used the default input and temporary files.
+The offline mixer test used full-scale 48 kHz stereo and 44.1 kHz mono
+signals with known timing, duplicates and gaps.
+
+To reproduce, use `make test-audio` and `make benchmark-audio`. Run
+`make test-mic` to include microphone checks. These write measurements to
+`.build/latest-audio.json` and `.build/latest-audio-rss.json`. Use
+`clot record --window 612 --audio=system` for a CLI take or pass
+`{"window_id":612,"audio":"both"}` to MCP `start_recording` or `record_demo`.
+Substitute an approved window ID. The microphone requires existing macOS
+permission for MCP. The default remains video only.
+
+## v0.1.0 launch measurements
+
+The following tables and film receipts describe the original release.
+They remain tied to its binary and SHA-256.
+
+### Footprint
 
 <!-- footprint:start -->
 | Item | Bytes |
@@ -35,7 +88,7 @@ It ships a full GUI with a different feature set. Only artifact size is
 compared. One release cannot establish a typical Electron footprint.
 [ZIP inspection results](benchmarks/kap-arm64.json)
 
-## Memory and recording
+### Memory and recording
 
 <!-- idle:start -->
 Five fresh `clot mcp` processes with no configured window scope used
@@ -189,7 +242,7 @@ with simulated GitHub download routes. No public release was used.
   The measurement file preserves per-run values, RSS samples, late output
   ticks and the 95% fresh-frame target separately from output frame counts.
 
-## Reproduce
+## Reproduce the silent benchmark
 
 ```sh
 make bootstrap release

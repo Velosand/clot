@@ -17,6 +17,8 @@ priv fn usage() -> str {
       --res 1080p        1080p or 4k
       --theme blood      blood, minimal or macos
       --codec h264       h264 or hevc
+      --audio [MODE]     none (default), system (bare --audio), mic or both
+      --mic              Shorthand for --audio=mic
       --out PATH         New .mp4 file in an existing directory
       --duration SEC     Stop automatically, including fractional seconds
       --no-pointer       Hide the pointer and disable click effects
@@ -46,10 +48,11 @@ priv fn parse(args: Vec<str>) -> str fails { Usage } {
     let seen: Vec<str> = []
     let i = 1u64
     while i < args.len() {
-        let flag = args[i]
+        let token = args[i]
+        let flag = if token.starts_with("--audio=") || token == "--mic" { "--audio" } else { token.clone() }
         let ok = match flag {
             "--display" | "--window" | "--no-pointer" => record,
-            "--duration" | "--fps" | "--theme" | "--res" | "--codec" | "--out" => movie,
+            "--duration" | "--fps" | "--theme" | "--res" | "--codec" | "--out" | "--audio" => movie,
             "--allow-app" | "--allow-window" | "--output-dir" => server,
             "--json" => !server,
             _ => false,
@@ -61,7 +64,22 @@ priv fn parse(args: Vec<str>) -> str fails { Usage } {
         let key = flag[2..flag.len()]
         body.push("\"$key\":")
         i += 1
-        if flag == "--display" || flag == "--json" || flag == "--no-pointer" {
+        if flag == "--audio" {
+            let mode = if token == "--mic" {
+                "mic"
+            } else if token.starts_with("--audio=") {
+                token[8..token.len()].clone()
+            } else if i == args.len() || args[i].starts_with("--") {
+                "system"
+            } else {
+                i += 1
+                args[i - 1].clone()
+            }
+            if mode != "none" && mode != "system" && mode != "mic" && mode != "both" {
+                fail Usage { why: "expected none, system, mic or both for --audio" }
+            }
+            body.push(std.json.encode(mode))
+        } else if flag == "--display" || flag == "--json" || flag == "--no-pointer" {
             body.push("true")
         } else {
             if i == args.len() || args[i].is_empty() || args[i].starts_with("--") {
@@ -118,4 +136,15 @@ test "limits and fractional duration" {
     let s = parse(["record", "--fps", "60", "--duration", "2.5"])?
     assert std.json.Cursor.new(s).field("fps")?.as_u64()? == 60
     assert std.json.Cursor.new(s).field("duration")?.as_f64()? == 2.5
+}
+
+test "audio is opt-in and aliases share a single option" {
+    assert (parse(["demo", "--audio"]) ?? "!") == "{\"audio\":\"system\"}"
+    assert (parse(["record", "--audio=both"]) ?? "!") == "{\"audio\":\"both\"}"
+    assert (parse(["demo", "--mic"]) ?? "!") == "{\"audio\":\"mic\"}"
+    assert (parse(["record", "--audio", "none"]) ?? "!") == "{\"audio\":\"none\"}"
+    assert (try parse(["record", "--audio=", "--json"])).is_err()
+    assert (try parse(["record", "--audio", "music"])).is_err()
+    assert (try parse(["demo", "--mic", "--audio=system"])).is_err()
+    assert (try parse(["mcp", "--mic"])).is_err()
 }

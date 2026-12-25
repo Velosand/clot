@@ -1,4 +1,5 @@
-#import "clot.h"
+#import "audio.h"
+#import <stdatomic.h>
 #import <AVFoundation/AVFoundation.h>
 #import <sys/stat.h>
 #import <unistd.h>
@@ -56,6 +57,7 @@ BOOL HardwareAvailable(BOOL hevc) {
     VTCompressionSessionRef _vt;
     AVAssetWriter *_writer;
     AVAssetWriterInput *_track;
+    atomic_bool _started;
     NSString *_privateDir;
     NSURL *_temp;
     double _sentAt[64];
@@ -90,6 +92,7 @@ BOOL HardwareAvailable(BOOL hevc) {
                 return;
             }
             [_writer startSessionAtSourceTime:kCMTimeZero];
+            atomic_store(&_started, true);
         }
         double limit = Now() + 0.5;
         while (!_track.readyForMoreMediaData && Now() < limit)
@@ -133,6 +136,14 @@ static void Encoded(void *ref, void *token, OSStatus status, VTEncodeInfoFlags f
     if (!_writer) {
         self.failure = error.localizedDescription;
         return self;
+    }
+    if (settings.audio) {
+        _sound = [[AudioMix alloc] initWithMode:settings.audio];
+        if (!_sound.input || ![_writer canAddInput:_sound.input]) {
+            self.failure = @"Cannot add stereo AAC to this movie.";
+            return self;
+        }
+        [_writer addInput:_sound.input];
     }
     _writer.shouldOptimizeForNetworkUse = YES;
     // The default 600-tick movie clock rounds the final duration at rates
@@ -181,6 +192,18 @@ static void Encoded(void *ref, void *token, OSStatus status, VTEncodeInfoFlags f
     return YES;
 }
 
+// Do not wait on the video callback lock to feed the other writer input.
+// Keep a short window for skew between independently delivered SCK packets.
+- (void)flushAudio {
+    if (!atomic_load(&_started) || self.failure) return;
+    // A submitted frame can represent up to a second of future video at 1 fps.
+    double elapsed = Now() - CMTimeGetSeconds(_sound.origin);
+    int64_t end = llround(fmin(elapsed, (double)_submitted / _settings.fps) * AudioRate) - AudioRate / 5;
+    if (end - _sound.written < 1024) return;
+    NSString *issue = [_sound drainTo:end];
+    if (issue) self.failure = issue;
+}
+
 - (BOOL)validTimeline {
     // Read the actual muxed sample table before making the file visible.
     AVURLAsset *asset = [AVURLAsset URLAssetWithURL:_temp
@@ -188,7 +211,18 @@ static void Encoded(void *ref, void *token, OSStatus status, VTEncodeInfoFlags f
     AVAssetTrack *track = [asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
     if (!track || track.naturalSize.width != _settings.width || track.naturalSize.height != _settings.height)
         return NO;
-    if (CMTimeCompare(asset.duration, CMTimeMake(_written, _settings.fps)) != 0) return NO;
+    CMTime duration = CMTimeMake(_written, _settings.fps);
+    if (CMTimeCompare(asset.duration, duration) != 0) return NO;
+    if (_sound) {
+        AVAssetTrack *audio = [asset tracksWithMediaType:AVMediaTypeAudio].firstObject;
+        if (!audio || !audio.formatDescriptions.count) return NO;
+        const AudioStreamBasicDescription *format = CMAudioFormatDescriptionGetStreamBasicDescription(
+            (__bridge CMFormatDescriptionRef)audio.formatDescriptions.firstObject);
+        if (!format || format->mFormatID != kAudioFormatMPEG4AAC || format->mSampleRate != AudioRate ||
+            format->mChannelsPerFrame != 2 || fabs(CMTimeGetSeconds(audio.timeRange.start)) > .002 ||
+            fabs(CMTimeGetSeconds(CMTimeSubtract(audio.timeRange.duration, duration))) > .025)
+            return NO;
+    }
     AVAssetReader *r = [[AVAssetReader alloc] initWithAsset:asset error:NULL];
     AVAssetReaderTrackOutput *out = [[AVAssetReaderTrackOutput alloc] initWithTrack:track outputSettings:nil];
     out.alwaysCopiesSampleData = NO;
@@ -223,6 +257,26 @@ static void Encoded(void *ref, void *token, OSStatus status, VTEncodeInfoFlags f
         return;
     }
     [_track markAsFinished];
+    if (_sound) {
+        CMTime duration = CMTimeMake(_written, _settings.fps);
+        int64_t end = CMTimeConvertScale(duration, AudioRate, kCMTimeRoundingMethod_Default).value;
+        double deadline = Now() + 3;
+        while (_sound.written < end && Now() < deadline && _writer.status == AVAssetWriterStatusWriting) {
+            NSString *issue = [_sound drainTo:end];
+            if (issue) {
+                self.failure = issue;
+                break;
+            }
+            if (_sound.written < end) usleep(1000);
+        }
+        if (_sound.written != end) {
+            self.failure = self.failure ?: _writer.error.localizedDescription ?: @"Audio writer stalled.";
+            if (_writer.status == AVAssetWriterStatusWriting) [_writer cancelWriting];
+            return;
+        }
+        [_sound.input markAsFinished];
+        [_writer endSessionAtSourceTime:duration];
+    }
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
     [_writer finishWritingWithCompletionHandler:^{
         dispatch_semaphore_signal(done);

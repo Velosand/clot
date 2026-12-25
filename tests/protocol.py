@@ -4,9 +4,10 @@ import json
 import tempfile
 from common import BIN, BUILD, Client, run
 
-assert run(BIN, "--version").stdout == b"clot 0.1.0\n"
+assert run(BIN, "--version").stdout == b"clot 0.2.0\n"
 assert b"clot record" in run(BIN, "--help").stdout
-for args in (["bad"], ["windows", "--display"], ["record", "--window"], ["record", "--fps", "1.5"],
+for args in (["bad"], ["demo", "--audio="], ["demo", "--audio=invalid"], ["mcp", "--audio"],
+             ["demo", "--mic", "--audio=none"], ["doctor", "--mic"], ["windows", "--display"], ["record", "--window"], ["record", "--fps", "1.5"],
              ["demo", "--fps", "1000"], ["record", "--duration", "nan"], ["record", "--duration", "0"],
              ["record", "--window", "App", "--display"], ["record", "--out", "a.mp4", "--out", "b.mp4"],
              ["mcp", "--allow-window", "5", "--allow-app", "Example"], ["mcp", "--allow-window", "-1"]):
@@ -28,6 +29,14 @@ with tempfile.TemporaryDirectory(dir=BUILD) as folder:
                                              "move_cursor", "click_cue", "record_demo"}
         for t in tools:
             assert t["inputSchema"]["additionalProperties"] is False
+            if t["name"] in ("start_recording", "record_demo"):
+                audio = t["inputSchema"]["properties"]["audio"]
+                assert audio["enum"] == ["none", "system", "mic", "both"] and audio["default"] == "none"
+                for bad in (None, 1, True, "bad", [], {}):
+                    args = {"audio": bad}
+                    if t["name"] == "start_recording":
+                        args["demo"] = True
+                    assert "Audio" in c.call(t["name"], args, fail=True)["error"]
         assert c.call("list_windows")["windows"] == []
         assert c.call("stop_recording", fail=True)["error"]
         c.call("click_cue", dict(x=0.1, y=0.2), fail=True)

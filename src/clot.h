@@ -7,6 +7,15 @@
 #include <signal.h>
 
 enum { DemoW = 1120, DemoH = 670 };
+typedef NS_OPTIONS(unsigned, AudioMode) {
+    AudioNone = 0,
+    AudioSystem = 1,
+    AudioMic = 2,
+    AudioBoth = AudioSystem | AudioMic
+};
+static inline NSArray<NSString *> *AudioModes(void) {
+    return @[ @"none", @"system", @"mic", @"both" ];
+}
 typedef NS_ENUM(unsigned, Theme) { Blood, Minimal, MacOS };
 static inline double Now(void) {
     return CACurrentMediaTime();
@@ -46,6 +55,7 @@ CGRect Bounds(uint32_t wid, pid_t pid);
 @interface Settings : NSObject
 @property int width, height, fps;
 @property Theme theme;
+@property AudioMode audio;
 @property BOOL hevc, human, demo, display, agent;
 @property double duration;
 @property (nonatomic, copy) NSString *path;
@@ -72,7 +82,10 @@ typedef struct {
 @end
 
 BOOL HardwareAvailable(BOOL hevc);
+@class AudioMix;
 @interface Movie : NSObject
+@property (nonatomic, readonly) AudioMix *sound;
+- (void)flushAudio;
 @property (atomic, copy) NSString *failure;
 @property (readonly) NSInteger submitted;
 @property (readonly) NSInteger written;

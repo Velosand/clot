@@ -1,9 +1,54 @@
 #import "clot.h"
+#import <AVFoundation/AVFoundation.h>
 #import <fcntl.h>
 #import <poll.h>
 #import <signal.h>
 #import <sys/stat.h>
 #import <unistd.h>
+
+// A standalone command has no .app bundle to carry its microphone usage string.
+__attribute__((used, section("__TEXT,__info_plist"))) static const char Info[] =
+    "<plist version=\"1.0\"><dict>"
+    "<key>CFBundleIdentifier</key><string>com.isthisben.clot</string>"
+    "<key>NSMicrophoneUsageDescription</key>"
+    "<string>Record the default microphone in a local MP4 when mic or both is selected.</string>"
+    "</dict></plist>";
+
+static NSString *MicrophoneStatus(void) {
+    switch ([AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio]) {
+    case AVAuthorizationStatusAuthorized:
+        return @"authorized";
+    case AVAuthorizationStatusDenied:
+        return @"denied";
+    case AVAuthorizationStatusRestricted:
+        return @"restricted";
+    default:
+        return @"not_determined";
+    }
+}
+
+static NSString *CheckMicrophone(BOOL server) {
+    // MCP must never block stdio or trigger a privacy prompt on the user's behalf.
+    if (server && ![MicrophoneStatus() isEqual:@"authorized"])
+        return @"Microphone access is not authorized. Run clot demo --mic from this host to request it.";
+    if ([MicrophoneStatus() isEqual:@"not_determined"]) {
+        __block BOOL answered = NO;
+        [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio
+                                 completionHandler:^(BOOL granted) {
+                                     dispatch_async(dispatch_get_main_queue(), ^{
+                                         answered = YES;
+                                     });
+                                 }];
+        WaitFor(30, ^BOOL {
+            return answered || ClotInterrupted;
+        });
+    }
+    if (![MicrophoneStatus() isEqual:@"authorized"])
+        return @"Allow this host in System Settings → Privacy & Security → Microphone, then retry.";
+    if (![AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeAudio])
+        return @"No default microphone is available.";
+    return nil;
+}
 
 // Serialized on the main thread. The event tap, stream deliveries, UI and
 // request loop all share the same owner. Only Movie sees encoder callbacks.
@@ -118,9 +163,12 @@ static NSString *Output(NSString *name, BOOL server, NSString **issue) {
 static NSDictionary *Start(NSDictionary *args, BOOL server, BOOL oneShot) {
     if (active || pendingID) return Problem(@"A recording is already active.");
     if (server &&
-        !Keys(args,
-              oneShot ? @[ @"window_id", @"fps", @"res", @"theme", @"duration", @"codec", @"out" ]
-                      : @[ @"demo", @"window_id", @"fps", @"res", @"theme", @"duration", @"codec", @"out" ]))
+        !Keys(args, oneShot
+                        ? @[ @"window_id", @"fps", @"res", @"theme", @"duration", @"codec", @"audio", @"out" ]
+                        : @[
+                              @"demo", @"window_id", @"fps", @"res", @"theme", @"duration", @"codec",
+                              @"audio", @"out"
+                          ]))
         return Problem(@"Unexpected recording option.");
     Settings *s = [Settings new];
     NSNumber *fps = args[@"fps"] ?: @60;
@@ -137,6 +185,9 @@ static NSDictionary *Start(NSDictionary *args, BOOL server, BOOL oneShot) {
     if (![@[ @"blood", @"minimal", @"macos" ] containsObject:theme])
         return Problem(@"Theme must be blood, minimal or macos.");
     if (![@[ @"h264", @"hevc" ] containsObject:codec]) return Problem(@"Codec must be h264 or hevc.");
+    NSUInteger audio = [AudioModes() indexOfObject:args[@"audio"] ?: @"none"];
+    if (audio == NSNotFound) return Problem(@"Audio must be none, system, mic or both.");
+    s.audio = (AudioMode)audio;
     s.width = [res isEqual:@"4k"] ? 3840 : 1920;
     s.height = s.width * 9 / 16;
     s.fps = fps.intValue;
@@ -175,6 +226,7 @@ static NSDictionary *Start(NSDictionary *args, BOOL server, BOOL oneShot) {
             }
         }
     }
+    if ((s.audio & AudioMic) && (issue = CheckMicrophone(server))) return Problem(issue);
     if (ClotInterrupted) return Problem(@"Recording cancelled before start.");
     active = [Recorder new];
     NSDictionary *result = [active begin:s];
@@ -259,6 +311,7 @@ static int Doctor(BOOL json) {
         PrintJSON(@{
             @"macos" : version,
             @"screen_recording" : @(screen),
+            @"microphone" : MicrophoneStatus(),
             @"accessibility" : @(ax),
             @"listen_events" : @(listen),
             @"unlocked" : @(ready),
@@ -276,6 +329,7 @@ static int Doctor(BOOL json) {
         puts(listen ? "✓ Pointer events"
                     : "· Using the mouse counter — Allow Input Monitoring for "
                       "precise clicks.");
+        printf("· Microphone (optional) — %s\n", MicrophoneStatus().UTF8String);
         puts(ready ? "✓ Unlocked session" : "! Session locked — Unlock this Mac before capture.");
         puts(h264 ? "✓ VideoToolbox hardware H.264"
                   : "! H.264 — Close other encoders and retry on an Apple Silicon Mac.");

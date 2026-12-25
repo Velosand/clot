@@ -85,6 +85,73 @@ original synthesized PCM at zero offset. The decoded peak was {audio['sample_pea
 [Playback results](benchmarks/playback.json) · [Render receipt](benchmarks/render.json)"""
 
 
+def audio_report(binary, check):
+    """Keep local audio evidence separate from the published film's receipts."""
+    proof, rss = load("audio"), load("audio-rss")
+    size, digest = binary.stat().st_size, sha(binary)
+    assert 0 < size < 400_000
+    for report in (proof, rss):
+        assert report["binary_bytes"] == size and report["sha256"] == digest
+    assert proof["os"] == rss["os"]
+    checks = proof["checks"]
+    for key in ("default", "system", "mic", "both"):
+        media = checks[key]
+        player = media["playback"]
+        assert media["codec"] == "avc1" and media["reader_complete"] and media["playable"]
+        assert media["bad_pts"] == media["black"] == player["stalls"] == 0 and player["ended"]
+        assert media["decoded"] == 60 * media["video_duration_s"]
+        if key == "default":
+            assert media["tracks"] == 1 and not media["audio"]
+            continue
+        sound = media["audio"]
+        assert media["tracks"] == 2 and (sound["codec"], sound["channels"], sound["rate_hz"]) == ("aac ", 2, 48000)
+        assert abs(sound["start_s"]) < .002 and abs(sound["end_s"] - media["video_duration_s"]) < .025
+        if key in ("system", "both"):
+            assert media["stereo_signal_at_start_and_end"]
+    results = []
+    for mode in ("none", "system"):
+        rows = [r for r in rss["runs"] if r["audio"] == mode]
+        assert len(rows) == 3
+        for row in rows:
+            values = [value for _, value in row["rss_samples"]]
+            assert len(values) >= 45 and min(values) > 0
+            assert median(values) == row["median_kib"] and max(values) == row["peak_kib"]
+            media = row["decode"]
+            assert media["decoded"] == 360 and media["bad_pts"] == media["black"] == 0
+            assert media["tracks"] == (1 if mode == "none" else 2)
+        results.append((median(r["median_kib"] for r in rows) / 1024, max(r["peak_kib"] for r in rows) / 1024))
+    (off, off_peak), (on, on_peak) = results
+    summary = f"""The stripped, ad hoc signed arm64 executable is **{size:,} bytes**
+({size - 350240:+,} bytes versus v0.1.0). On an {rss['chip']} running macOS {rss['os']},
+three six-second 1080p60 runs per mode gave these recorder RSS values.
+
+| Audio | Median RSS | Sampled peak |
+| --- | ---: | ---: |
+| Off (default) | {off:.2f} MiB | {off_peak:.2f} MiB |
+| System, stereo AAC | {on:.2f} MiB | {on_peak:.2f} MiB |
+
+System audio added **{on-off:.2f} MiB** at the median."""
+    system = checks["system"]
+    audio = system["audio"]
+    delta = abs(audio["duration_s"] - system["video_duration_s"]) * 1000
+    details = f"""{summary}
+
+The live system test decoded {system['decoded']} H.264 frames and {audio['frames']:,}
+stereo AAC frames at 48 kHz. The video and audio tracks differed by
+**{delta:.3f} ms**. Default, system, mic and mixed takes all played to the end
+with zero stalls and zero invalid video timestamps.
+
+[Live decode and playback](benchmarks/audio.json) · [RSS samples](benchmarks/audio-rss.json)
+
+SHA-256 of `dist/clot` is `{digest}`."""
+    readme, notes = ROOT / "README.md", ROOT / "BENCHMARKS.md"
+    intro = sub(readme.read_text(), "audio", summary)
+    intro, n = re.subn(r"(?<=Binary )[0-9.]+(?= KB)|(?<=binary-)[0-9.]+(?=%20KB)", f"{size/1000:.3f}", intro)
+    assert n == 2
+    update(readme, intro, check)
+    update(notes, sub(notes.read_text(), "audio", details), check)
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
@@ -92,7 +159,11 @@ def main():
     binary, archive = DIST / "clot", DIST / "clot-macos-arm64.tar.gz"
     size, packed = binary.stat().st_size, archive.stat().st_size
     digest = sha(binary)
-    assert 0 < size < 500_000
+    if digest != load("measurements")["sha256"]:
+        audio_report(binary, args.check)
+        return
+    # The original launch film and its archived receipts use v0.1.0.
+    assert 0 < size < 400_000
     idle, data, kap = load("idle"), load("measurements"), load("kap-arm64")
     assert idle["sha256"] == digest and len(idle["runs"]) == 5
     for phase in ("idle", "after_512_pings"):
@@ -102,10 +173,6 @@ def main():
     external = runs[:3]
     rate = median(r["take"]["capture_fps"] for r in external)
     encoded = median(r["take"]["encode_fps"] for r in external)
-    latency = median(r["take"]["mean_submit_to_mux_ms"] for r in external)
-    scoped = median(r["idle_median_kib"] for r in external) / 1024
-    recording = median(r["median_kib"] for r in external) / 1024
-    peak = max(r["peak_kib"] for r in external) / 1024
     fresh = median(r["decode"]["fresh_fraction"] for r in external)
     ratio = 200_000_000 / size
     footprint = f"""| Item | Bytes |
@@ -158,28 +225,10 @@ with five samples 100 ms apart per process and phase.
         f"submission-to-mux latencies. The in-process demo is reported separately.",
         "[Full measurements and samples](benchmarks/measurements.json)",
     ]
-    summary = f"""Measured on an {data['chip']} running macOS {data['os']}. Recording values are
-medians across three 15-second captures of a separate, animated AppKit window.
-
-| Measurement | Result |
-| --- | ---: |
-| Stripped and signed executable | **{size:,} bytes** |
-| Idle MCP server, no window selected | {plain:.2f} MiB RSS |
-| Window-scoped server, idle → recording | {scoped:.2f} → {recording:.2f} MiB RSS |
-| Highest observed recording RSS | {peak:.2f} MiB |
-| ScreenCaptureKit deliveries | {rate:.3f} fps |
-| Outputs with a fresh source delivery | {fresh:.1%} |
-| Hardware H.264 encode and mux | **{encoded:.3f} fps** |
-| Mean submission to mux append | {latency:.3f} ms |
-| Fully decoded output per take | 900 frames at 1080p60 |"""
-    detail, readme = ROOT / "BENCHMARKS.md", ROOT / "README.md"
+    detail = ROOT / "BENCHMARKS.md"
     full = sub(sub(sub(detail.read_text(), "footprint", footprint), "idle", baseline), "capture", "\n".join(tables))
     full = sub(full, "playback", playback_notes(binary, data))
-    intro = sub(readme.read_text(), "measured", summary)
-    intro, n = re.subn(r"(?<=Binary )[0-9.]+(?= KB)|(?<=binary-)[0-9.]+(?=%20KB)", f"{size/1000:.3f}", intro)
-    assert n == 2
     update(detail, full, args.check)
-    update(readme, intro, args.check)
 
 
 if __name__ == "__main__":

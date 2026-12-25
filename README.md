@@ -7,7 +7,7 @@ A native screen studio for humans and coding agents.</p>
 
 <p align="center">
   <img alt="macOS 15+ Apple Silicon" src="https://img.shields.io/badge/macOS-15%2B%20Apple%20Silicon-26282d?style=flat-square&amp;labelColor=18191b">
-  <img alt="Binary 350.240 KB" src="https://img.shields.io/badge/binary-350.240%20KB-26282d?style=flat-square&amp;labelColor=18191b">
+  <img alt="Binary 368.272 KB" src="https://img.shields.io/badge/binary-368.272%20KB-26282d?style=flat-square&amp;labelColor=18191b">
   <img alt="60 FPS VideoToolbox" src="https://img.shields.io/badge/60%20FPS-VideoToolbox-26282d?style=flat-square&amp;labelColor=18191b">
   <img alt="CLI + MCP" src="https://img.shields.io/badge/CLI-%2B%20MCP-26282d?style=flat-square&amp;labelColor=18191b">
   <img alt="Blood + ObjC" src="https://img.shields.io/badge/Blood-%2B%20ObjC-26282d?style=flat-square&amp;labelColor=18191b">
@@ -15,6 +15,9 @@ A native screen studio for humans and coding agents.</p>
 </p>
 
 ## Quickstart
+
+**v0.2.0 is a local review build.** For audio, [build this branch](#build-and-test)
+and run `./dist/clot`. The installer below follows the published release.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/isthisben/clot/main/install.sh | sh && export PATH="$HOME/.local/bin:$PATH"
@@ -70,14 +73,40 @@ through the same capture pipeline. The scripted clicks stay inside the demo.
 | `--res 1080p` | 1920 × 1080 by default. `4k` selects 3840 × 2160. |
 | `--theme blood` | Crimson gradient, `minimal` solid gray, or `macos` violet and peach. |
 | `--codec h264` | Hardware H.264 by default. `hevc` requires hardware HEVC. |
+| `--audio MODE` | `none` (default), `system`, `mic` or `both`. A bare `--audio` means `system`. |
+| `--mic` | Shorthand for `--audio=mic`. |
 | `--duration 7.5` | Stop after the nearest whole frame. Omit for an open-ended human take. |
 | `--out PATH` | New `.mp4` in an existing folder. Existing files are never replaced. |
 | `--no-pointer` | Hide the pointer and turn off click zooms and rings. |
 | `--json` | Print machine-readable results, including source rate, encoder rate, bytes and timings. |
 
+### Record sound
+
+```sh
+clot record --window "Safari" --audio=system --out app.mp4
+clot demo --mic --out narration.mp4
+clot record --window 612 --audio both --out walkthrough.mp4
+```
+
+Omit audio for a video-only MP4, or pass `--audio=none` explicitly. Sound
+adds one stereo 48 kHz AAC track. `system` follows the ScreenCaptureKit
+filter. A window can include audio from other windows of its app. Use
+`--display` only if you intend to capture the whole main display and system
+sound. A quiet app, including the built-in demo, can produce silent AAC.
+
+`mic` uses the default input. `both` mixes system and microphone sound with
+headroom. Use headphones to keep speaker sound out of the microphone.
+The JSON result includes `audio` and per-source `audio_frames` for audio
+takes. These count 48 kHz frames received, including digital silence.
+Check `warning` for missing samples or an interrupted take.
+
 **Permissions.** Run `clot doctor` from the process that will launch clot.
 For other apps, allow that host under System Settings → Privacy & Security →
 Screen & System Audio Recording, then relaunch it. The Mac must be unlocked.
+Microphone permission is optional. The first CLI mic take can prompt for it.
+If denied, enable the launching host under Privacy & Security → Microphone.
+`clot doctor --json` reports `microphone` as `authorized`, `denied`, `restricted`
+or `not_determined` without prompting or changing the readiness exit code.
 Input Monitoring enables a listen-only click observer. Without it, clot polls
 the left-button counter. Accessibility is reported for diagnosis and is
 optional. The recorder never asks for keyboard input or changes privacy settings.
@@ -86,8 +115,7 @@ optional. The recorder never asks for keyboard input or changes privacy settings
 or display. An overlapping window hides the pointer from the recording. The
 stream excludes the system cursor, so a second pointer cannot appear behind
 the smoothed one. A closed or unavailable source ends capture and returns a
-warning with the playable portion when possible. Recordings are silent and
-local. There is no upload step or background service.
+warning with the playable portion when possible. Recordings stay local and default to silent video. There is no upload step or background service.
 
 **Saving.** If another process claims the filename mid-take, clot keeps
 both files. Use the recovery path printed at the end. MCP and JSON results
@@ -145,7 +173,17 @@ Coordinates run from `(0,0)` at its top left to `(1,1)` at its bottom right.
 Include browser chrome in the window bounds. A viewport-only point needs
 the viewport offset before normalization.
 
-Both recording tools accept `fps`, `res`, `theme`, `codec`, `duration` and `out`.
+Both recording tools accept `fps`, `res`, `theme`, `codec`, `duration`, `out` and
+optional `audio` (`none`, `system`, `mic`, `both`). For example, call
+`start_recording` with `{"window_id":612,"audio":"both"}` or `record_demo`
+with `{"duration":4,"audio":"mic"}`. Omitting `audio` keeps the take silent.
+
+**Microphone access applies to the host.** Once macOS grants it, an agent
+connected to `clot mcp` can request `mic` or `both` directly, including for
+the built-in demo without a window grant. Connect only trusted clients.
+MCP returns an error if permission is missing. To grant it, start a CLI mic
+take from the same host. The menu bar shows `+ mic` during microphone takes.
+
 MCP output is confined to a filename in the server's chosen directory. The
 default timeout is 120 seconds for start/stop and 10 seconds for one-shot
 takes. The limit is 600 seconds. Use start/stop when a take could exceed
@@ -165,6 +203,9 @@ flowchart LR
   Spring --> GPU
   GPU --> VT[VideoToolbox]
   VT --> Writer[AVAssetWriter]
+  SCK --> Audio[Optional system and microphone PCM]
+  Audio --> Mix[48 kHz stereo mix]
+  Mix --> Writer
   Writer --> MP4[Verified local MP4]
 ```
 
@@ -172,29 +213,24 @@ ScreenCaptureKit delivers images when the source changes. The compositor
 advances on a separate presentation clock, so the camera stays smooth over
 a motionless app. Hardware encoding is required and checked at runtime.
 The writer checks every compressed sample's timestamp before an exclusive
-rename makes the finished file visible.
+rename makes the finished file visible. Audio uses the same monotonic start
+as video. The mixer trims pre-roll, resamples native mic input, fills gaps
+with silence and drains to the last video frame before the file is closed.
 
 ## Benchmarks
 
-<!-- measured:start -->
-Measured on an Apple M5 Pro running macOS 26.5.2. Recording values are
-medians across three 15-second captures of a separate, animated AppKit window.
+<!-- audio:start -->
+The stripped, ad hoc signed arm64 executable is **368,272 bytes**
+(+18,032 bytes versus v0.1.0). On an Apple M5 Pro running macOS 26.5.2,
+three six-second 1080p60 runs per mode gave these recorder RSS values.
 
-| Measurement | Result |
-| --- | ---: |
-| Stripped and signed executable | **350,240 bytes** |
-| Idle MCP server, no window selected | 9.27 MiB RSS |
-| Window-scoped server, idle → recording | 13.42 → 55.73 MiB RSS |
-| Highest observed recording RSS | 56.22 MiB |
-| ScreenCaptureKit deliveries | 78.984 fps |
-| Outputs with a fresh source delivery | 98.7% |
-| Hardware H.264 encode and mux | **60.045 fps** |
-| Mean submission to mux append | 7.796 ms |
-| Fully decoded output per take | 900 frames at 1080p60 |
-<!-- measured:end -->
+| Audio | Median RSS | Sampled peak |
+| --- | ---: | ---: |
+| Off (default) | 56.44 MiB | 57.08 MiB |
+| System, stereo AAC | 61.79 MiB | 62.52 MiB |
 
-Source delivery varies with the window and desktop. The benchmark notes
-include earlier runs that missed the freshness target.
+System audio added **5.35 MiB** at the median.
+<!-- audio:end -->
 
 [Method, raw data and comparison](BENCHMARKS.md) · [Launch film source](video/)
 
@@ -211,13 +247,19 @@ make release
 make test
 make test-media
 make test-live
+make test-audio
+make benchmark-audio
 make benchmark
 ```
 
 `make test` runs Blood tests, native motion checks, malformed stdio requests
 and an offline installer test. The media suite uses generated surfaces. The
 live suite records only test-owned windows and needs an unlocked session
-with Screen Recording access. With both clients installed, `make test-clients`
+with Screen Recording access. `make test-audio` also plays a quiet stereo
+test signal from a test window. `make test-mic` includes those checks and
+two short microphone takes, which it discards after decoding. The paired
+RSS benchmark uses a quiet app and never opens the mic.
+With both clients installed, `make test-clients`
 also checks Codex registration and a Claude Code connection in disposable
 profiles. `make test-soundtrack` checks a replacement audio track in a
 five-second trailer render. Use [the film instructions](video/README.md)

@@ -24,6 +24,7 @@ priv fn tools() -> str {
     "fps":{"type":"integer","minimum":1,"maximum":60},
     "res":{"type":"string","enum":["1080p","4k"]},
     "theme":{"type":"string","enum":["blood","minimal","macos"]},
+    "audio":{"type":"string","enum":["none","system","mic","both"],"default":"none","description":"Optional app/system sound or default microphone. Mic and both require existing macOS Microphone permission."},
     "codec":{"type":"string","enum":["h264","hevc"]},
     "out":{"type":"string","description":"An unused .mp4 filename inside the server output directory."}
     """
@@ -80,7 +81,7 @@ priv fn dispatch(req: std.json.Cursor, id: str, method: str) -> str needs { Nati
                 "2024-11-05" | "2025-03-26" | "2025-06-18" | "2025-11-25" => client.clone(),
                 _ => "2025-11-25",
             }
-            "{\"protocolVersion\":\"$version\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"clot\",\"version\":\"0.1.0\"}}"
+            "{\"protocolVersion\":\"$version\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"clot\",\"version\":\"0.2.0\"}}"
         },
         "ping" => "{}",
         "tools/list" => tools(),

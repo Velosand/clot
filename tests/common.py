@@ -92,8 +92,8 @@ class Client:
 
 class Fixture:
     """A separate, non-activating AppKit window. No OS-level input or personal apps."""
-    def __init__(self):
-        self.p = sp.Popen([BUILD / "fixture"], stdin=sp.PIPE, stdout=sp.PIPE, bufsize=0)
+    def __init__(self, *args):
+        self.p = sp.Popen([BUILD / "fixture", *args], stdin=sp.PIPE, stdout=sp.PIPE, bufsize=0)
         assert select.select([self.p.stdout], [], [], 5)[0]
         self.wid = int(self.p.stdout.readline())
 

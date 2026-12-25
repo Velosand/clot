@@ -1,5 +1,6 @@
 #import "clot.h"
 #import "motion.h"
+#import "audio.h"
 
 @implementation Recorder {
     NSWindow *_window;
@@ -34,7 +35,13 @@
 - (void)stream:(SCStream *)stream
     didOutputSampleBuffer:(CMSampleBufferRef)sample
                    ofType:(SCStreamOutputType)type {
-    if (stream != _stream || type != SCStreamOutputTypeScreen) return;
+    if (stream != _stream) return;
+    if (type != SCStreamOutputTypeScreen) {
+        if (_active && _movie.submitted && !_failure)
+            _failure = [_movie.sound capture:sample microphone:type == SCStreamOutputTypeMicrophone];
+        return;
+    }
+    if (_done) return;
     NSArray *a = (__bridge NSArray *)CMSampleBufferGetSampleAttachmentsArray(sample, NO);
     NSNumber *status = a.firstObject[SCStreamFrameInfoStatus];
     if (status && (status.integerValue == SCFrameStatusIdle || status.integerValue == SCFrameStatusStarted)) {
@@ -164,7 +171,12 @@
     cfg.colorSpaceName = kCGColorSpaceSRGB;
     cfg.showsCursor = NO;
     cfg.showMouseClicks = NO;
-    cfg.capturesAudio = NO;
+    cfg.capturesAudio = (_settings.audio & AudioSystem) != 0;
+    cfg.captureMicrophone = (_settings.audio & AudioMic) != 0;
+    if (cfg.capturesAudio) {
+        cfg.sampleRate = AudioRate;
+        cfg.channelCount = 2;
+    }
     cfg.queueDepth = 4;
     cfg.ignoreShadowsSingleWindow = YES;
     cfg.ignoreGlobalClipSingleWindow = YES;
@@ -181,6 +193,16 @@
                sampleHandlerQueue:dispatch_get_main_queue()
                             error:&attach])
         return attach.localizedDescription ?: @"Could not attach screen output.";
+    if (cfg.capturesAudio && ![_stream addStreamOutput:self
+                                                  type:SCStreamOutputTypeAudio
+                                    sampleHandlerQueue:dispatch_get_main_queue()
+                                                 error:&attach])
+        return attach.localizedDescription ?: @"Could not attach system audio.";
+    if (cfg.captureMicrophone && ![_stream addStreamOutput:self
+                                                      type:SCStreamOutputTypeMicrophone
+                                        sampleHandlerQueue:dispatch_get_main_queue()
+                                                     error:&attach])
+        return attach.localizedDescription ?: @"Could not attach microphone.";
     __block NSError *issue = nil;
     [_stream startCaptureWithCompletionHandler:^(NSError *e) {
         if (e)
@@ -266,12 +288,16 @@ static CGEventRef Click(CGEventTapProxy proxy, CGEventType type, CGEventRef even
     _clickTime = -100;
     _lastCount = -1;
     [self observe];
-    Pump(.05);
+    // The first half-second of AppKit status-item animation can throttle
+    // main-queue deliveries. Keep it outside both presentation timelines.
+    Pump(.55);
     if (ClotInterrupted) {
         [self releaseCapture];
         return Problem(@"Recording cancelled before start.");
     }
     _start = Now();
+    _movie.sound.origin = CMTimeMakeWithSeconds(_start, 1000000000);
+    if (_limit && _movie.sound) _movie.sound.stop = llround((double)_limit * AudioRate / settings.fps);
     _lastCheck = _start;
     _active = YES;
     [self tick];
@@ -290,6 +316,7 @@ static CGEventRef Click(CGEventTapProxy proxy, CGEventType type, CGEventRef even
         : settings.human   ? (_tap ? @"event_tap" : @"mouse_counter")
                            : (settings.agent ? @"cues" : @"hidden")
     } mutableCopy];
+    if (settings.audio) _summary[@"audio"] = AudioModes()[settings.audio];
     return _summary;
 }
 
@@ -323,6 +350,7 @@ static CGEventRef Click(CGEventTapProxy proxy, CGEventType type, CGEventRef even
 
 - (void)tick {
     if (!_active || _done) return;
+    if (_movie.sound) [_movie flushAudio];
     if (_failure || _movie.failure) {
         _done = YES;
         return;
@@ -345,8 +373,7 @@ static CGEventRef Click(CGEventTapProxy proxy, CGEventType type, CGEventRef even
     if (elapsed < t) return;
     // Let an active source finish a pending delivery before reusing a frame.
     // Keep servicing the run loop and never move the next frame's deadline.
-    if (_captured == _lastCount && now - _lastSource < .065 && elapsed < t + fmin(.006, dt * .36))
-        return;
+    if (_captured == _lastCount && now - _lastSource < .065 && elapsed < t + fmin(.006, dt * .36)) return;
     if (elapsed - t > dt) _late++;
     if (elapsed - t > 1.5) {
         _failure = @"Cannot maintain the requested rate. Try a lower resolution or frame rate.";
@@ -370,8 +397,9 @@ static CGEventRef Click(CGEventTapProxy proxy, CGEventType type, CGEventRef even
     // Keep the frame clock and the local stop control visible during agent
     // recordings too. A single-window capture never contains the menu bar.
     NSInteger frame = _movie.submitted, seconds = frame / _settings.fps;
-    _stopButton.button.title = [NSString stringWithFormat:@"◼ Stop clot  %02ld:%02ld:%02ld",
-                                (long)(seconds / 60), (long)(seconds % 60), (long)(frame % _settings.fps)];
+    _stopButton.button.title = [NSString
+        stringWithFormat:@"◼ Stop clot%@  %02ld:%02ld:%02ld", _settings.audio & AudioMic ? @" + mic" : @"",
+                         (long)(seconds / 60), (long)(seconds % 60), (long)(frame % _settings.fps)];
     [self samplePointer];
     if (_captured != _lastCount) _fresh++;
     _lastCount = _captured;
@@ -400,6 +428,17 @@ static CGEventRef Click(CGEventTapProxy proxy, CGEventType type, CGEventRef even
 
 - (NSDictionary *)end {
     double stopped = Now();
+    _done = YES;
+    // Give in-flight packets a bounded chance to cover the last video frame.
+    // Do not admit sound recorded beyond an early manual stop.
+    AudioMix *mix = _movie.sound;
+    if (mix) {
+        mix.stop = llround(fmin(stopped - _start, (double)_movie.submitted / _settings.fps) * AudioRate);
+        if (!_failure && !_movie.failure)
+            WaitFor(.25, ^BOOL {
+                return mix.complete || self->_failure || self->_movie.failure;
+            });
+    }
     [self releaseCapture];
     // A vanished source stops sampling immediately. Keep any frames already
     // accepted by a healthy encoder and explicitly mark the shorter result.
@@ -415,6 +454,19 @@ static CGEventRef Click(CGEventTapProxy proxy, CGEventType type, CGEventRef even
         _summary[@"recovered"] = @YES;
     }
     NSInteger n = _movie.written;
+    if (mix) {
+        NSDictionary *captured = mix.capturedFrames;
+        _summary[@"audio_frames"] = captured;
+        // A valid AAC timeline can contain inserted silence. Surface a
+        // missing source or material loss even when the file is playable.
+        int64_t minimum = MAX(1, mix.stop - MIN(AudioRate / 10, mix.stop * 15 / 100));
+        if (!_summary[@"warning"]) {
+            if ((_settings.audio & AudioMic) && [captured[@"mic"] longLongValue] < minimum)
+                _summary[@"warning"] = @"Microphone samples were missing. Gaps were filled with silence.";
+            else if ((_settings.audio & AudioSystem) && [captured[@"system"] longLongValue] < minimum)
+                _summary[@"warning"] = @"System audio samples were missing. Gaps were filled with silence.";
+        }
+    }
     double capSpan = _lastSource - _firstSource, encSpan = _movie.lastOutput - _movie.firstOutput;
     NSNumber *bytes = [NSFileManager.defaultManager attributesOfItemAtPath:_settings.path
                                                                      error:NULL][NSFileSize];
