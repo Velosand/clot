@@ -1,0 +1,22 @@
+{
+  "title": "CLOT",
+  "width": 1920,
+  "height": 1080,
+  "fps": 60,
+  "duration": 32,
+  "bpm": 128,
+  "seed": 21423,
+  "posterFrame": 1820,
+  "referenceBytes": 200000000,
+  "demoStartFrame": 30,
+  "scenes": [
+    {"id": "hook", "start": 0, "end": 120, "cuts": [0,56]},
+    {"id": "manifesto", "start": 120, "end": 300, "cuts": [120,148,176,204,233,261]},
+    {"id": "size", "start": 300, "end": 600, "cuts": [300,347,506]},
+    {"id": "performance", "start": 600, "end": 960, "cuts": [600,759]},
+    {"id": "showcase", "start": 960, "end": 1440, "cuts": [960,1350]},
+    {"id": "specs", "start": 1440, "end": 1680, "cuts": [1440,1496,1553,1609]},
+    {"id": "outro", "start": 1680, "end": 1920, "cuts": [1680,1734,1763,1791]}
+  ],
+  "stills": [0, 40, 55, 60, 75, 96, 123, 164, 213, 287, 326, 390, 480, 537, 689, 840, 987, 1031, 1207, 1326, 1387, 1460, 1510, 1575, 1640, 1705, 1756, 1820, 1919]
+}
