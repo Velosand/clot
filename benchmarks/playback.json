@@ -1,11 +1,11 @@
 {
-  "binary_sha256": "f317a5e60c0668355b58c7340811bac445f3e62dea07e68f2f904178d7e781e9",
+  "binary_sha256": "a3b5e6fd5d51cb090d3c758ee0eeeaacae42563dc98f5db624c757083b37670a",
   "demo": {
-    "sha256": "36e1ad1c581f1cc2a45252028ac62d5038b67b9a78b1444810e4669c82f8670a",
+    "sha256": "41baf3bfcd1d82caeab4475fcdb7718707daa84d60605d447dd744d57822b67c",
     "decode": {
       "fps": 60,
       "first_pts": 0,
-      "bytes": 22934772,
+      "bytes": 23595773,
       "tracks": 1,
       "bad_pts": 0,
       "width": 1920,
@@ -22,14 +22,14 @@
       "codec": "avc1",
       "motion": {
         "panel_initial_x": 1250.0,
-        "panel_zoom_x": 1034.0,
+        "panel_zoom_x": 1033.0,
         "panel_reset_x": 1250.0,
         "max_zoom_step_px": 14,
         "max_reverse_step_px": 0,
-        "red_probes_before": 1197.5,
-        "white_probes_after": 932,
+        "red_probes_before": 1168.5,
+        "white_probes_after": 946,
         "red_probes_end": 0.0,
-        "white_probes_end": 497.5,
+        "white_probes_end": 491.0,
         "distinct_sample_hashes_first_second": 60
       }
     },
@@ -40,15 +40,15 @@
       "first_pts": 0.0,
       "last_pts": 9.983333,
       "largest_gap_s": 0.016667,
-      "elapsed_s": 10.133301
+      "elapsed_s": 10.137423
     }
   },
   "launch": {
-    "sha256": "03683e4e321bd8fa249e85f1c9e0f2c177155ec4d53b9108a2d01974779d107f",
+    "sha256": "df595f01973108b67a45569ceee2f0142e623d621e19383b1efdeeb3ada0a3a7",
     "decode": {
       "fps": 60,
       "first_pts": 0,
-      "bytes": 60072502,
+      "bytes": 60791892,
       "tracks": 2,
       "bad_pts": 0,
       "width": 1920,
@@ -59,7 +59,7 @@
       "audio": {
         "rate_hz": 48000,
         "frames": 1536000,
-        "rms_dbfs": -12.825807000389418,
+        "rms_dbfs": -12.825807008439815,
         "channels": 2,
         "codec": "aac ",
         "start_s": 0,
@@ -80,7 +80,7 @@
       "first_pts": 0.0,
       "last_pts": 31.983333,
       "largest_gap_s": 0.016667,
-      "elapsed_s": 32.287372
+      "elapsed_s": 32.306193
     },
     "audio_correlation": {
       "in_sync": 0.9994749328653768,

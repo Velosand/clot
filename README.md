@@ -7,7 +7,7 @@ A native screen studio for humans and coding agents.</p>
 
 <p align="center">
   <img alt="macOS 15+ Apple Silicon" src="https://img.shields.io/badge/macOS-15%2B%20Apple%20Silicon-26282d?style=flat-square&amp;labelColor=18191b">
-  <img alt="Binary 350.192 KB" src="https://img.shields.io/badge/binary-350.192%20KB-26282d?style=flat-square&amp;labelColor=18191b">
+  <img alt="Binary 350.240 KB" src="https://img.shields.io/badge/binary-350.240%20KB-26282d?style=flat-square&amp;labelColor=18191b">
   <img alt="60 FPS VideoToolbox" src="https://img.shields.io/badge/60%20FPS-VideoToolbox-26282d?style=flat-square&amp;labelColor=18191b">
   <img alt="CLI + MCP" src="https://img.shields.io/badge/CLI-%2B%20MCP-26282d?style=flat-square&amp;labelColor=18191b">
   <img alt="Blood + ObjC" src="https://img.shields.io/badge/Blood-%2B%20ObjC-26282d?style=flat-square&amp;labelColor=18191b">
@@ -22,9 +22,9 @@ clot record
 codex mcp add clot -- clot mcp
 ```
 
-Choose a window, do the thing you want to show, then press **Ctrl-C** or click
-**Stop clot** in the menu bar. The MP4 lands in the current directory. Each click
-eases the camera toward the action and back out again.
+Choose a window and walk through your demo. Each click eases the camera in
+and back out. Press **Ctrl-C** or click **Stop clot** in the menu bar to save
+the MP4 in the current directory. The clock shows minutes, seconds and frames.
 
 The installer expects a published [release](https://github.com/isthisben/clot/releases)
 and puts one executable in `~/.local/bin`. Keep that directory on your
@@ -78,6 +78,10 @@ stream excludes the system cursor, so a second pointer cannot appear behind
 the smoothed one. A closed or unavailable source ends capture and returns a
 warning with the playable portion when possible. Recordings are silent and
 local. There is no upload step or background service.
+
+**Saving.** If another process claims the filename mid-take, clot keeps
+both files. Use the recovery path printed at the end. MCP and JSON results
+return the actual `path` alongside `recovered: true` and `requested_path`.
 
 ## Give an agent a camera
 
@@ -165,19 +169,19 @@ medians across three 15-second captures of a separate, animated AppKit window.
 
 | Measurement | Result |
 | --- | ---: |
-| Stripped and signed executable | **350,192 bytes** |
+| Stripped and signed executable | **350,240 bytes** |
 | Idle MCP server, no window selected | 9.27 MiB RSS |
-| Window-scoped server, idle → recording | 13.33 → 55.11 MiB RSS |
-| Highest observed recording RSS | 55.69 MiB |
-| ScreenCaptureKit deliveries | 84.790 fps |
-| Outputs with a fresh source delivery | 96.8% |
-| Hardware H.264 encode and mux | **60.060 fps** |
-| Mean submission to mux append | 7.477 ms |
+| Window-scoped server, idle → recording | 13.42 → 55.73 MiB RSS |
+| Highest observed recording RSS | 56.22 MiB |
+| ScreenCaptureKit deliveries | 78.984 fps |
+| Outputs with a fresh source delivery | 98.7% |
+| Hardware H.264 encode and mux | **60.045 fps** |
+| Mean submission to mux append | 7.796 ms |
 | Fully decoded output per take | 900 frames at 1080p60 |
 <!-- measured:end -->
 
-Source delivery varies with the window and desktop. An earlier run missed
-the freshness target. Both sets of measurements are preserved below.
+Source delivery varies with the window and desktop. The benchmark notes
+include earlier runs that missed the freshness target.
 
 [Method, raw data and comparison](BENCHMARKS.md) · [Launch film source](video/)
 
@@ -202,8 +206,9 @@ and an offline installer test. The media suite uses generated surfaces. The
 live suite records only test-owned windows and needs an unlocked session
 with Screen Recording access. With both clients installed, `make test-clients`
 also checks Codex registration and a Claude Code connection in disposable
-profiles. Use [the film instructions](video/README.md)
-to render and verify the launch film.
+profiles. `make test-soundtrack` checks a replacement audio track in a
+five-second trailer render. Use [the film instructions](video/README.md)
+to render and verify the full launch film.
 
 `scripts/build-release.sh` produces `dist/clot`, `dist/clot-macos-arm64.tar.gz`
 and its `.sha256` file. macOS 15.0 is the deployment target. The build is

@@ -1,6 +1,6 @@
 """Refresh release tables from recorded evidence, or check them with --check."""
 from argparse import ArgumentParser
-from evidence import sha, validated_runs
+from evidence import film_stats, sha, validate_demo, validated_runs
 import json
 from pathlib import Path
 import re
@@ -28,6 +28,61 @@ def update(file, value, check):
     else:
         file.write_text(value)
         print("Updated", file.name)
+
+
+def playback_notes(binary, data):
+    """Keep film claims bound to the exact build, edit and measured takes."""
+    demo, render, report, live = (load(k) for k in ("demo", "render", "playback", "live"))
+    digest = sha(binary)
+    assert all(r["binary_sha256"] == digest for r in (demo, render, report, live))
+    assert render["mode"] == "final" and render["stats"] == film_stats(data, binary)
+    assert render["measurements_sha256"] == sha(ROOT / "benchmarks/measurements.json")
+    assert all(sha(ROOT / "video" / name) == h for name, h in render["sources"].items())
+    assert demo["demo_sha256"] == render["demo_sha256"] == report["demo"]["sha256"]
+    assert render["video_sha256"] == report["launch"]["sha256"]
+    take, visual = demo["take"], demo["decode"]["visual_checks"]
+    validate_demo(demo)
+    assert visual == report["demo"]["decode"]["motion"]
+    rows = []
+    for kind, file, seconds in (("demo", "clot-real-demo.mp4", 10), ("launch", "clot-launch.mp4", 32)):
+        media, player = report[kind]["decode"], report[kind]["playback"]
+        assert media["decoded"] == 60 * seconds and media["fps"] == 60 and media["duration_s"] == seconds
+        assert media["reader_complete"] and not media["black"] and not media["bad_pts"]
+        assert (media["width"], media["height"]) == (1920, 1080) and player["ended"] and not player["stalls"]
+        assert player["frames_observed"] >= .97 * media["decoded"]
+        if (DIST / file).exists():
+            assert sha(DIST / file) == report[kind]["sha256"], f"Different footage at {file}"
+        rows.append(f"| `{file}` | {media['bytes']:,} | {seconds} s | {media['decoded']:,} | "
+                    f"{player['frames_observed']:,} | {player['stalls']} | {media['black']} |")
+    largest = max(report[k]["playback"]["largest_gap_s"] for k in ("demo", "launch"))
+    audio = report["launch"]["decode"]["audio"]
+    correlation = report["launch"]["audio_correlation"]["in_sync"]
+    assert render["audio_source"] == "original synth" and correlation > .98
+    assert (audio["frames"], audio["rate_hz"], audio["channels"]) == (1_536_000, 48_000, 2)
+    return f"""The [MCP capture receipt](benchmarks/demo.json) covers the exact ten-second
+MP4. ScreenCaptureKit supplied {take['capture_frames']} complete images during recording. The
+compositor used a fresh image on {take['fresh_output_frames']} of 600 ticks and reused one on
+{take['reused_frames']} ticks. The largest source gap was {take['largest_source_gap_ms']:.2f} ms.
+All 600 H.264 frames decoded. The three clicks came from local
+AppKit events in the demo window. On the first click the right panel moved
+from x = {visual['panel_initial_x']:g} to {visual['panel_zoom_x']:g} and returned to {visual['panel_reset_x']:g}. Its largest step was
+{visual['max_zoom_step_px']:g} pixels. The largest reverse step during the zoom was {visual['max_reverse_step_px']:g} pixels.
+The [README still](assets/forma.png) is decoded frame 220.
+
+### Playback and coverage
+
+| Delivered MP4 | Bytes | Length | Decoded | AVPlayer observed | Stalls | Black frames |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+{rows[0]}
+{rows[1]}
+
+Both files are 1920 × 1080 at 60 fps. AVAssetReader decoded every frame,
+with zero invalid timestamps. An offscreen, muted AVPlayer ran both files
+at normal speed and reached the end of each. The largest observed gap was
+{largest*1000:.3f} ms. The raw take is silent. The trailer's AAC track decoded to
+{audio['frames']:,} stereo frames at 48 kHz and correlated at {correlation:.5f} with the
+original synthesized PCM at zero offset. The decoded peak was {audio['sample_peak_dbfs']:.2f} dBFS.
+[Playback results](benchmarks/playback.json) · [Render receipt](benchmarks/render.json)"""
 
 
 def main():
@@ -119,6 +174,7 @@ medians across three 15-second captures of a separate, animated AppKit window.
 | Fully decoded output per take | 900 frames at 1080p60 |"""
     detail, readme = ROOT / "BENCHMARKS.md", ROOT / "README.md"
     full = sub(sub(sub(detail.read_text(), "footprint", footprint), "idle", baseline), "capture", "\n".join(tables))
+    full = sub(full, "playback", playback_notes(binary, data))
     intro = sub(readme.read_text(), "measured", summary)
     intro, n = re.subn(r"(?<=Binary )[0-9.]+(?= KB)|(?<=binary-)[0-9.]+(?=%20KB)", f"{size/1000:.3f}", intro)
     assert n == 2

@@ -11,18 +11,18 @@ Intel machine or fresh user account was tested.
 <!-- footprint:start -->
 | Item | Bytes |
 | --- | ---: |
-| clot arm64 executable | 350,192 |
-| clot release tarball, including notices | 166,442 |
+| clot arm64 executable | 350,240 |
+| clot release tarball, including notices | 167,339 |
 | Kap 3.6.0 arm64 ZIP | 119,687,412 |
 | Kap.app regular files in that ZIP | 339,300,119 |
 | Electron framework inside Kap.app | 194,564,120 |
 
-The executable is **350.192 KB** (341.984 KiB). The film uses the brief's
-**200 MB reference**. Dividing 200,000,000 bytes by 350,192 gives
-**571.12×** to two decimal places. That reference is illustrative.
+The executable is **350.240 KB** (342.031 KiB). The film uses the brief's
+**200 MB reference**. Dividing 200,000,000 bytes by 350,240 gives
+**571.04×** to two decimal places. That reference is illustrative.
 
 SHA-256 of `dist/clot`
-`f317a5e60c0668355b58c7340811bac445f3e62dea07e68f2f904178d7e781e9`.
+`a3b5e6fd5d51cb090d3c758ee0eeeaacae42563dc98f5db624c757083b37670a`.
 <!-- footprint:end -->
 
 For a concrete Electron comparison, I used the [Kap 3.6.0 arm64 archive](https://github.com/wulkano/Kap/releases/tag/v3.6.0).
@@ -46,26 +46,26 @@ with five samples 100 ms apart per process and phase.
 <!-- idle:end -->
 
 <!-- capture:start -->
-Three 15-second takes of a separate app produced **60.060 fps** median
-hardware H.264 encode and mux throughput. ScreenCaptureKit delivered **84.790 fps**
-at the median. **96.8%** of output frames used a fresh source image at the median.
+Three 15-second takes of a separate app produced **60.045 fps** median
+hardware H.264 encode and mux throughput. ScreenCaptureKit delivered **78.984 fps**
+at the median. **98.7%** of output frames used a fresh source image at the median.
 
 | Run | Idle RSS | Recording RSS | Peak RSS | SCK fps | Mux fps | Fresh frames |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| external-1 | 13.39 MiB | 55.11 MiB | 55.55 MiB | 78.939 | 60.055 | 809/900 |
-| external-2 | 13.33 MiB | 55.19 MiB | 55.69 MiB | 87.037 | 60.074 | 885/900 |
-| external-3 | 13.33 MiB | 54.97 MiB | 55.30 MiB | 84.790 | 60.060 | 871/900 |
-| own-demo | 9.27 MiB | 66.34 MiB | 71.66 MiB | 60.484 | 60.051 | 898/900 |
+| external-1 | 13.42 MiB | 55.83 MiB | 56.16 MiB | 76.553 | 60.045 | 885/900 |
+| external-2 | 13.44 MiB | 55.72 MiB | 56.22 MiB | 78.984 | 60.044 | 889/900 |
+| external-3 | 13.39 MiB | 55.73 MiB | 56.17 MiB | 79.575 | 60.074 | 888/900 |
+| own-demo | 9.27 MiB | 70.67 MiB | 85.91 MiB | 86.509 | 60.136 | 898/900 |
 
 | Run | Mean submit → mux | Slowest submit → mux | Longest source gap | Finalize | Total wall |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| external-1 | 7.746 ms | 22.943 ms | 111.57 ms | 95.29 ms | 15.324 s |
-| external-2 | 7.477 ms | 22.972 ms | 26.23 ms | 82.19 ms | 15.328 s |
-| external-3 | 7.224 ms | 22.583 ms | 108.70 ms | 93.42 ms | 15.354 s |
-| own-demo | 8.091 ms | 22.583 ms | 31.77 ms | 99.64 ms | 15.455 s |
+| external-1 | 7.866 ms | 23.008 ms | 34.71 ms | 99.51 ms | 15.348 s |
+| external-2 | 7.796 ms | 22.924 ms | 32.36 ms | 100.32 ms | 15.341 s |
+| external-3 | 6.411 ms | 25.419 ms | 34.95 ms | 94.27 ms | 15.326 s |
+| own-demo | 6.062 ms | 22.803 ms | 33.50 ms | 85.35 ms | 15.473 s |
 
 All four files decoded to 900 frames each with zero black frames or invalid
-timestamps. 2 of 3 external takes met the 95% fresh-frame target. The
+timestamps. 3 of 3 external takes met the 95% fresh-frame target. The
 trailer uses the medians of the three external runs, including their mean
 submission-to-mux latencies. The in-process demo is reported separately.
 [Full measurements and samples](benchmarks/measurements.json)
@@ -73,50 +73,76 @@ submission-to-mux latencies. The in-process demo is reported separately.
 
 ### Variation across runs
 
-The [first series](benchmarks/first-run.json) missed the fresh-frame target.
+On the earlier build at `f54c0e4`, the [first series](benchmarks/first-run.json)
+missed the fresh-frame target.
 The three external runs delivered 52.45, 14.42 and 33.46 source frames/s,
 with 563, 194 and 390 fresh images in their respective 900-frame files.
 The in-process run had 536 fresh images. All four still encoded at 60.05
 to 60.08 fps and passed the full decode. A regular presentation timeline
 can mask repeated source content.
 
-The table above is the next complete series on the same release executable.
-The test window's opening animation was disabled after observing transient
-dimensions during discovery. That change alone does not establish a cause
-for the variation. The compositor intentionally holds the last image when
+The [repeat on that build](benchmarks/repeat-before-recovery.json) produced
+809, 885 and 871 fresh images in the external files. The test window's
+opening animation was disabled after observing transient dimensions during
+discovery. That change alone does not establish a cause for the variation.
+An [intermediate recording test](benchmarks/before-pacing.json) after the
+recovery and Forma changes delivered 787, 856 and 795 fresh images.
+
+In a [later series with the test window covered](benchmarks/occluded.json),
+the second external run used only 627 fresh images and the internal run
+used 560. Both missed the 70% minimum for publishing a new benchmark table.
+The recorder now shows the elapsed frame clock beside its menu-bar stop
+button for every take. It stays outside a single-window capture.
+
+The release in the table gives an active source up to 6 ms to complete a
+pending delivery before reusing an image. The built-in demo also draws
+on its own clock at a target of 90 updates/s for 60 fps output. The tests
+ran at different times under different desktop loads, so the numbers cannot
+isolate the effect of those changes. Each series identifies its binary by
+SHA-256. The compositor intentionally holds the last image when
 no new sample arrives. Expect fewer deliveries for static windows and
 potentially for occluded or throttled apps. There is no guarantee of 60
 distinct source images per second.
 
 ### The unedited launch take
 
-The separate [MCP capture receipt](benchmarks/demo.json) covers the exact
-ten-second MP4. ScreenCaptureKit supplied 605 complete images. The compositor
-used a fresh image on 592 of 600 ticks and reused one on eight ticks. All
-600 H.264 frames decoded. The three clicks came from local AppKit events
-in the demo window. On the first click the right panel moved from x = 1250
-to 1034 and returned to 1250. Its largest step was 14 pixels with no reverse
-step during the zoom. The [README still](assets/forma.png) is decoded frame 220.
+The animated launch take must have at least 95% fresh images, complete
+deliveries spanning more than 9.9 seconds and gaps below 100 ms. Several
+earlier takes failed these criteria despite passing decode. The same
+requirements would be misleading for a still editor or a paused presentation.
+
+<!-- playback:start -->
+The [MCP capture receipt](benchmarks/demo.json) covers the exact ten-second
+MP4. ScreenCaptureKit supplied 829 complete images during recording. The
+compositor used a fresh image on 597 of 600 ticks and reused one on
+3 ticks. The largest source gap was 33.56 ms.
+All 600 H.264 frames decoded. The three clicks came from local
+AppKit events in the demo window. On the first click the right panel moved
+from x = 1250 to 1033 and returned to 1250. Its largest step was
+14 pixels. The largest reverse step during the zoom was 0 pixels.
+The [README still](assets/forma.png) is decoded frame 220.
 
 ### Playback and coverage
 
 | Delivered MP4 | Bytes | Length | Decoded | AVPlayer observed | Stalls | Black frames |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `clot-real-demo.mp4` | 22,934,772 | 10 s | 600 | 600 | 0 | 0 |
-| `clot-launch.mp4` | 60,072,502 | 32 s | 1,920 | 1,920 | 0 | 0 |
+| `clot-real-demo.mp4` | 23,595,773 | 10 s | 600 | 600 | 0 | 0 |
+| `clot-launch.mp4` | 60,791,892 | 32 s | 1,920 | 1,920 | 0 | 0 |
 
 Both files are 1920 × 1080 at 60 fps. AVAssetReader decoded every frame,
 with zero invalid timestamps. An offscreen, muted AVPlayer ran both files
 at normal speed and reached the end of each. The largest observed gap was
 16.667 ms. The raw take is silent. The trailer's AAC track decoded to
 1,536,000 stereo frames at 48 kHz and correlated at 0.99947 with the
-original synthesized PCM at zero offset. The decoded peak was −1.63 dBFS.
+original synthesized PCM at zero offset. The decoded peak was -1.63 dBFS.
 [Playback results](benchmarks/playback.json) · [Render receipt](benchmarks/render.json)
+<!-- playback:end -->
 
 The [live test run](benchmarks/live.json) covers exact-title and ID selection,
 4K60 HEVC, Ctrl-C, moving a window, local app and ID scopes, clicks with
 explicit cues, silent pointer suppression, concurrent requests, partial
-input, timeout, cancellation, disconnect, retries, and window closure.
+input, timeout, cancellation, disconnect, retries, a filename claimed
+mid-recording and window closure.
 Separate disposable profiles verified the registration command in Codex CLI
 0.179.0 and an actual stdio connection from Claude Code 2.1.296. Locked-session
 refusal was also checked for the CLI and MCP without changing privacy settings.

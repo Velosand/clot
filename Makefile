@@ -4,7 +4,7 @@ OBJC := -Os -fobjc-arc -Wall -Wextra -Wno-unused-parameter -Wno-c23-extensions -
 MEDIA := -framework Foundation -framework AVFoundation -framework AppKit -framework CoreGraphics -framework CoreMedia -framework CoreVideo -framework VideoToolbox -framework ImageIO -framework QuartzCore
 NATIVE := $(MEDIA) -framework ApplicationServices -framework Metal -framework ScreenCaptureKit
 SRC := $(wildcard src/*.blood src/*.m src/*.h src/*.metal)
-.PHONY: all bootstrap release check test test-media test-live test-clients benchmark-idle benchmark demo film verify
+.PHONY: all bootstrap release check test test-media test-live test-clients test-soundtrack benchmark-idle benchmark demo film verify
 
 all: release
 
@@ -53,6 +53,9 @@ test-media: .build/render-test .build/inspect .build/play
 
 test-clients: release | .build
 	sh tests/clients.sh
+
+test-soundtrack: release .build/inspect
+	python3 tests/soundtrack.py
 
 test-live: release .build/fixture .build/inspect .build/play
 	python3 tests/live.py

@@ -1,24 +1,24 @@
 {
   "mode": "final",
-  "video_sha256": "03683e4e321bd8fa249e85f1c9e0f2c177155ec4d53b9108a2d01974779d107f",
-  "binary_sha256": "f317a5e60c0668355b58c7340811bac445f3e62dea07e68f2f904178d7e781e9",
-  "demo_sha256": "36e1ad1c581f1cc2a45252028ac62d5038b67b9a78b1444810e4669c82f8670a",
-  "seconds_to_render_and_decode": 17.467,
+  "video_sha256": "df595f01973108b67a45569ceee2f0142e623d621e19383b1efdeeb3ada0a3a7",
+  "binary_sha256": "a3b5e6fd5d51cb090d3c758ee0eeeaacae42563dc98f5db624c757083b37670a",
+  "demo_sha256": "41baf3bfcd1d82caeab4475fcdb7718707daa84d60605d447dd744d57822b67c",
+  "seconds_to_render_and_decode": 17.317,
   "audio_source": "original synth",
   "pcm_sha256": "e6b63527445943a68f4b08fb83c00dbb600bc11059613c128249336c9ccf87c4",
-  "measurements_sha256": "3d246556d1d6328defc9a25afe49fb59c8021297e45c3e5612e6ecbac4106360",
+  "measurements_sha256": "5f8b474e4f1123a42ba565aa0aa9989df193dd68d8c7847196cd9dbe9332f874",
   "stats": {
-    "bytes": 350192,
+    "bytes": 350240,
     "measured": true,
-    "idle_mib": 13.328125,
-    "recording_mib": 55.109375,
-    "latency_ms": 7.476736797123319,
-    "encode_fps": 60.06030281601873
+    "idle_mib": 13.421875,
+    "recording_mib": 55.734375,
+    "latency_ms": 7.795613286499348,
+    "encode_fps": 60.04496192151774
   },
   "decode": {
     "fps": 60,
     "first_pts": 0,
-    "bytes": 60072502,
+    "bytes": 60791892,
     "tracks": 2,
     "bad_pts": 0,
     "width": 1920,
@@ -29,7 +29,7 @@
     "audio": {
       "rate_hz": 48000,
       "frames": 1536000,
-      "rms_dbfs": -12.82580700232364,
+      "rms_dbfs": -12.825807002781557,
       "channels": 2,
       "codec": "aac ",
       "start_s": 0,
@@ -47,7 +47,7 @@
   "fps": 60,
   "bpm": 128,
   "sources": {
-    "README.md": "0ad567e4721a1faec941cae0a7ead2c9f9f4568144a0d5de14901ac8cd7e926d",
+    "README.md": "a4abac8a88fbf5f863049ef098f021b647de5603cf1fcc46abbc3cf15694e8a2",
     "art.m": "328dde6215d45bfb14b78a787fcea7f222c5a31c7188c301b5eb0138231cf3f0",
     "brand.py": "098f43e38b44fb07f9eefaa9285d3fab4e1c754ed3f119b7de5d1b9a9889ee3b",
     "brief.md": "03ba4a83f374bd56f9628100b7f27e24aa532e872a4bcf5face84ffa13b614cb",
