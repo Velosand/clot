@@ -135,6 +135,9 @@ static void Encoded(void *ref, void *token, OSStatus status, VTEncodeInfoFlags f
         return self;
     }
     _writer.shouldOptimizeForNetworkUse = YES;
+    // The default 600-tick movie clock rounds the final duration at rates
+    // such as 59 Hz, even when the video track has exact presentation times.
+    _writer.movieTimeScale = settings.fps * 1000;
     OSStatus rc = CreateEncoder(settings.width, settings.height, settings.fps, settings.hevc, Encoded,
                                 (__bridge void *)self, &_vt);
     _hardware = !rc;
@@ -185,6 +188,7 @@ static void Encoded(void *ref, void *token, OSStatus status, VTEncodeInfoFlags f
     AVAssetTrack *track = [asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
     if (!track || track.naturalSize.width != _settings.width || track.naturalSize.height != _settings.height)
         return NO;
+    if (CMTimeCompare(asset.duration, CMTimeMake(_written, _settings.fps)) != 0) return NO;
     AVAssetReader *r = [[AVAssetReader alloc] initWithAsset:asset error:NULL];
     AVAssetReaderTrackOutput *out = [[AVAssetReaderTrackOutput alloc] initWithTrack:track outputSettings:nil];
     out.alwaysCopiesSampleData = NO;

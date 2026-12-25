@@ -4,12 +4,17 @@ import tempfile
 from common import BUILD, inspect, play, run
 
 root = Path(tempfile.mkdtemp(prefix="media-", dir=BUILD))
-print(run(BUILD / "render-test", root).stdout.decode(), end="")
-for i, (w, fps, codec) in enumerate([(1920, 60, "avc1"), (3840, 30, "avc1"), (1920, 24, "hvc1")]):
+result = run(BUILD / "render-test", root, check=False)
+assert result.returncode == 0, result.stderr.decode()
+print(result.stdout.decode(), end="")
+cases = [(1920, 60, "avc1", 20), (3840, 30, "avc1", 20), (1920, 24, "hvc1", 20),
+         (1920, 59, "avc1", 20), (1920, 1, "avc1", 1)]
+for i, (w, fps, codec, count) in enumerate(cases):
     path = root / f"patch-{i}.mp4"
     report = inspect(path)
-    assert (report["width"], report["fps"], report["codec"], report["decoded"]) == (w, fps, codec, 20)
+    assert (report["width"], report["fps"], report["codec"], report["decoded"]) == (w, fps, codec, count), report
+    assert abs(report["duration_s"] - count/fps) < .00004, report
     playback = play(path)
-    assert playback["frames_observed"] >= 15, playback
+    assert playback["frames_observed"] >= min(count, 15), playback
 assert not list(root.glob(".clot.*")), "staging directory leaked"
 print(f"ok • full decode, timestamps, normal-speed AVPlayer and staging cleanup ({root.name})")

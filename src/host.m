@@ -249,11 +249,15 @@ static NSDictionary *Command(NSString *op, NSDictionary *a, NSData *rpcID) {
 }
 
 static int Doctor(BOOL json) {
+    NSOperatingSystemVersion os = NSProcessInfo.processInfo.operatingSystemVersion;
+    NSString *version =
+        [NSString stringWithFormat:@"%ld.%ld.%ld", os.majorVersion, os.minorVersion, os.patchVersion];
     BOOL screen = CGPreflightScreenCaptureAccess(), ax = AXIsProcessTrusted();
     BOOL listen = CGPreflightListenEventAccess(), ready = !ScreenLocked();
     BOOL h264 = HardwareAvailable(NO), hevc = HardwareAvailable(YES);
     if (json)
         PrintJSON(@{
+            @"macos" : version,
             @"screen_recording" : @(screen),
             @"accessibility" : @(ax),
             @"listen_events" : @(listen),
@@ -262,6 +266,7 @@ static int Doctor(BOOL json) {
             @"hardware_hevc" : @(hevc)
         });
     else {
+        printf("macOS %s  ·  Apple Silicon\n", version.UTF8String);
         puts(screen ? "✓ Screen Recording"
                     : "! Screen Recording — Allow your host in Privacy & Security → Screen & System Audio "
                       "Recording, then relaunch.");

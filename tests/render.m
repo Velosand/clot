@@ -71,6 +71,78 @@ static void Preview(NSString *folder, Renderer *r) {
     CVPixelBufferRelease(dst);
 }
 
+static const uint8_t *Pixel(CVPixelBufferRef image, int x, int y) {
+    return (uint8_t *)CVPixelBufferGetBaseAddress(image) + y * CVPixelBufferGetBytesPerRow(image) + x * 4;
+}
+
+static void CheckTreatment(Renderer *r, CVPixelBufferRef src) {
+    // Opaque neutral gray makes a second cursor, a missing mask, or a stale
+    // click ring detectable without an SCK stream or a screenshot baseline.
+    CVPixelBufferLockBaseAddress(src, 0);
+    for (int y = 0; y < 600; y++) {
+        uint32_t *p = (uint32_t *)Pixel(src, 0, y);
+        for (int x = 0; x < 800; x++)
+            p[x] = 0xff808080;
+    }
+    CVPixelBufferUnlockBaseAddress(src, 0);
+    CVPixelBufferRef output = Surface(1920, 1080);
+    Scene scene = {.box = CGRectMake(180, 80, 1560, 920),
+                   .cursor = {-1, -1},
+                   .focus = {.5, .5},
+                   .zoom = 1,
+                   .clickAge = 3};
+    for (int i = 0; i < 3; i++) {
+        scene.theme = i;
+        assert([r paint:scene from:src to:output]);
+        CVPixelBufferLockBaseAddress(output, kCVPixelBufferLock_ReadOnly);
+        const uint8_t *left = Pixel(output, 0, 0), *right = Pixel(output, 1919, 0);
+        const uint8_t *edge = Pixel(output, 181, 81), *mid = Pixel(output, 965, 552);
+        assert(mid[0] == 128 && mid[1] == 128 && mid[2] == 128 && mid[3] == 255);
+        assert(memcmp(edge, mid, 3));
+        if (i == Minimal) {
+            assert(!memcmp(left, right, 3));
+            assert(Pixel(output, 960, 1018)[1] + 30 < left[1]);
+        } else {
+            assert(memcmp(left, right, 3));
+            if (i == Blood) assert(right[2] > 4 * right[1]);
+            if (i == MacOS) assert(left[0] > left[2]);
+        }
+        CVPixelBufferUnlockBaseAddress(output, kCVPixelBufferLock_ReadOnly);
+    }
+    scene.theme = Blood;
+    scene.cursor = scene.focus;
+    scene.clickAge = .18;
+    assert([r paint:scene from:src to:output]);
+    CVPixelBufferLockBaseAddress(output, kCVPixelBufferLock_ReadOnly);
+    assert(Pixel(output, 965, 552)[1] < 30);
+    const uint8_t *ring = Pixel(output, 1007, 540);
+    assert(ring[2] > ring[1] + 65);
+    CVPixelBufferUnlockBaseAddress(output, kCVPixelBufferLock_ReadOnly);
+    CVPixelBufferRelease(output);
+    puts("ok • three backdrops, rounded mask, shadow, cursor isolation and click ring");
+}
+
+static void CheckExclusiveSave(NSString *dir, Renderer *r, CVPixelBufferRef src) {
+    @autoreleasepool {
+        Settings *s = [Settings new];
+        s.width = 1920;
+        s.height = 1080;
+        s.fps = 60;
+        s.path = [dir stringByAppendingPathComponent:@"contested.mp4"];
+        NSData *marker = [@"another writer" dataUsingEncoding:NSUTF8StringEncoding];
+        Movie *m = [[Movie alloc] initWithSettings:s];
+        Scene scene = {.box = CGRectMake(200, 80, 1520, 920), .cursor = {-1, -1}, .zoom = 1, .clickAge = 3};
+        assert([m append:^BOOL(CVPixelBufferRef dst) {
+            return [r paint:scene from:src to:dst];
+        }]);
+        assert([marker writeToFile:s.path options:NSDataWritingWithoutOverwriting error:NULL]);
+        [m finish];
+        assert([m.failure containsString:@"Cannot save MP4"]);
+        assert([[NSData dataWithContentsOfFile:s.path] isEqualToData:marker]);
+        puts("ok • a competing writer cannot be overwritten at finalization");
+    }
+}
+
 int main(int argc, const char **argv) {
     @autoreleasepool {
         assert(argc == 2);
@@ -80,24 +152,27 @@ int main(int argc, const char **argv) {
         NSString *dir = [@(argv[1]) stringByStandardizingPath];
         Preview(dir, r);
         CVPixelBufferRef src = Surface(800, 600);
-        for (int i = 0; i < 3; i++) {
+        CheckTreatment(r, src);
+        CheckExclusiveSave(dir, r, src);
+        for (int i = 0; i < 5; i++) {
             @autoreleasepool {
                 Settings *s = [Settings new];
-                s.fps = (int[]){60, 30, 24}[i];
+                s.fps = (int[]){60, 30, 24, 59, 1}[i];
+                int count = i == 4 ? 1 : 20;
                 s.width = i == 1 ? 3840 : 1920;
                 s.height = s.width * 9 / 16;
                 s.hevc = i == 2;
                 s.path = [dir stringByAppendingPathComponent:[NSString stringWithFormat:@"patch-%d.mp4", i]];
                 Movie *m = [[Movie alloc] initWithSettings:s];
                 assert(!m.failure && m.hardware);
-                for (int j = 0; j < 20; j++) {
+                for (int j = 0; j < count; j++) {
                     @autoreleasepool {
                         CVPixelBufferLockBaseAddress(src, 0);
                         memset(CVPixelBufferGetBaseAddress(src), 60 + j * 8,
                                600 * CVPixelBufferGetBytesPerRow(src));
                         CVPixelBufferUnlockBaseAddress(src, 0);
                         Scene scene = {.box = CGRectMake(s.width * .20, 70, s.width * .60, s.height - 140),
-                                       .theme = i,
+                                       .theme = i % 3,
                                        .cursor = {.5, .4},
                                        .focus = {.5, .4},
                                        .clickAge = j / 60.,
@@ -109,9 +184,9 @@ int main(int argc, const char **argv) {
                 }
                 [m finish];
                 if (m.failure) fprintf(stderr, "%s\n", m.failure.UTF8String);
-                assert(!m.failure && m.written == 20);
-                printf("ok • %d×%d %s at %d fps, 20 hardware samples\n", s.width, s.height,
-                       s.hevc ? "HEVC" : "H.264", s.fps);
+                assert(!m.failure && m.written == count);
+                printf("ok • %d×%d %s at %d fps, %d hardware samples\n", s.width, s.height,
+                       s.hevc ? "HEVC" : "H.264", s.fps, count);
             }
         }
         CVPixelBufferRelease(src);
