@@ -16,26 +16,29 @@ A native screen studio for humans and coding agents.</p>
 
 ## Quickstart
 
-**v0.2.0 is a local review build.** For audio, [build this branch](#build-and-test)
-and run `./dist/clot`. The installer below follows the published release.
+[clot v0.2.0](https://github.com/isthisben/clot/releases/tag/v0.2.0) adds
+[system audio and microphone capture](#record-sound). Recordings are silent by default.
+
+Install the latest release on an Apple Silicon Mac running macOS 15 or later.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/isthisben/clot/main/install.sh | sh && export PATH="$HOME/.local/bin:$PATH"
+clot doctor
 clot record
-codex mcp add clot -- clot mcp
 ```
-
-If Gatekeeper blocks the ad hoc signed binary on first run, verify the [release checksum](https://github.com/isthisben/clot/releases/tag/v0.1.0) before running `xattr -dr com.apple.quarantine ~/.local/bin/clot`.
 
 Choose a window and walk through your demo. Each click eases the camera in
 and back out. Press **Ctrl-C** or click **Stop clot** in the menu bar to save
 the MP4 in the current directory. The clock shows minutes, seconds and frames.
 
-The installer expects a published [release](https://github.com/isthisben/clot/releases)
-and puts one executable in `~/.local/bin`. Keep that directory on your
-`PATH` for future sessions. From a checkout, [build locally](#build-and-test)
-and use `./dist/clot`.
-No Electron, FFmpeg or Blood installation is needed to run the binary.
+The installer checks the archive checksum and the executable’s signature,
+then installs `clot` in `~/.local/bin`. Keep that directory on your `PATH`
+for future sessions. No Electron, FFmpeg or Blood installation is required.
+
+If Gatekeeper blocks the ad hoc signed binary, run `shasum -a 256 ~/.local/bin/clot`
+and compare the result with the **`clot`** entry in the
+[latest release’s SHA256SUMS](https://github.com/isthisben/clot/releases/latest/download/SHA256SUMS).
+If the hashes differ, do not run the binary.
 
 ## Launch film
 
@@ -126,7 +129,12 @@ dialog to open it.
 
 ## Give an agent a camera
 
-[Codex](https://developers.openai.com/codex/mcp/) can use the quickstart command.
+Register clot with [Codex](https://developers.openai.com/codex/mcp/).
+
+```sh
+codex mcp add clot -- clot mcp
+```
+
 For [Claude Code](https://code.claude.com/docs/en/mcp), register the same stdio server.
 
 ```sh
