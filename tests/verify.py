@@ -8,19 +8,14 @@ from pathlib import Path
 import shutil
 import tempfile
 import wave
-from common import BIN, BUILD, ROOT, inspect, play, run
+from common import BIN, BUILD, ROOT, evidence, inspect, play, run
 from quality import measure
 
 DIST = ROOT/"dist"
 cfg = json.loads((ROOT/"video/film.config.json").read_text())
 
 
-def sha(path):
-    digest = hashlib.sha256()
-    with path.open("rb") as source:
-        for buf in iter(lambda: source.read(1024*1024), b""):
-            digest.update(buf)
-    return digest.hexdigest()
+sha = evidence.sha
 
 
 def verify_score(path, receipt, build):
@@ -84,6 +79,7 @@ def main():
     parser=ArgumentParser()
     parser.add_argument("--draft",type=Path)
     parser.add_argument("--demo-only",action="store_true")
+    parser.add_argument("--demo", type=Path, default=DIST/"clot-real-demo.mp4")
     parser.add_argument("--measurements", type=Path, help="custom benchmark evidence used to render the film")
     args=parser.parse_args()
     build = Path(tempfile.mkdtemp(prefix="review-",dir=BUILD))
@@ -95,13 +91,9 @@ def main():
         run(sheet,build/"draft",build/"draft.png")
     else:
         stills=[0,24,61,77,80,85,92,104,121,147,178,205,238,248,255,269,290,322,350,386,421,433,455,504,554,599]
-        proof["demo"]=check(DIST/"clot-real-demo.mp4","demo",build/"demo",stills)
-        capture = json.loads((DIST/"clot-real-demo.capture.json").read_text())
-        assert capture["binary_sha256"] == proof["binary_sha256"]
-        assert capture["demo_sha256"] == proof["demo"]["sha256"]
-        assert capture["take"]["hardware"] and capture["take"]["backend"] == "ScreenCaptureKit"
-        assert capture["take"]["clicks"] == 3 and capture["take"]["capture_frames"] > 0
-        assert capture["take"]["frames"] == 600 and not capture["take"].get("warning")
+        capture = evidence.capture(args.demo, BIN)
+        proof["demo"]=check(args.demo,"demo",build/"demo",stills)
+        assert capture["decode"]["visual_checks"] == proof["demo"]["decode"]["motion"]
         run(sheet,build/"demo",build/"demo.png")
         if not args.demo_only:
             receipt=json.loads((DIST/"receipt.json").read_text())
@@ -109,8 +101,10 @@ def main():
             assert receipt["demo_sha256"]==proof["demo"]["sha256"]
             candidates = ([args.measurements] if args.measurements else
                           [ROOT/"benchmarks/measurements.json", BUILD/"latest-measurements.json"])
-            assert any(p.is_file() and receipt["measurements_sha256"] == sha(p) for p in candidates), \
-                "Missing matching benchmark evidence. Pass --measurements PATH."
+            file = next((p for p in candidates if p.is_file() and receipt["measurements_sha256"] == sha(p)), None)
+            assert file, "Missing matching benchmark evidence. Pass --measurements PATH."
+            stats = evidence.film_stats(json.loads(file.read_text()), BIN)
+            assert receipt["stats"] == stats, "Rendered chart values do not match the benchmark."
             proof["launch"]=check(DIST/"clot-launch.mp4","launch",build/"launch",cfg["stills"])
             assert receipt["video_sha256"]==proof["launch"]["sha256"]
             if receipt["audio_source"] == "original synth":

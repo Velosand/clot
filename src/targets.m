@@ -3,6 +3,8 @@
 @implementation Settings
 @end
 
+volatile sig_atomic_t ClotInterrupted;
+
 void PrepareApp(void) {
     static BOOL launched;
     if (launched) return;
@@ -53,8 +55,12 @@ SCShareableContent *Discover(BOOL own, NSString **error) {
                                                    onScreenWindowsOnly:YES
                                                      completionHandler:ready];
     WaitFor(5, ^BOOL {
-        return content || issue;
+        return content || issue || ClotInterrupted;
     });
+    if (ClotInterrupted) {
+        *error = @"Window discovery cancelled.";
+        return nil;
+    }
     if (!content) *error = issue.localizedDescription ?: @"Window discovery timed out.";
     return content;
 }
@@ -121,6 +127,10 @@ SCWindow *Select(NSArray<SCWindow *> *windows, NSString *query, NSString **error
 }
 
 SCWindow *Choose(NSArray<SCWindow *> *windows, BOOL agent, NSString **error) {
+    if (ClotInterrupted) {
+        *error = @"Window selection cancelled.";
+        return nil;
+    }
     if (!windows.count) {
         *error = @"No capturable windows found.";
         return nil;
@@ -144,15 +154,17 @@ SCWindow *Choose(NSArray<SCWindow *> *windows, BOOL agent, NSString **error) {
     [alert addButtonWithTitle:@"Choose window"];
     [alert addButtonWithTitle:@"Cancel"];
     [NSApp activate];
-    NSTimer *timeout = [NSTimer timerWithTimeInterval:60
-                                              repeats:NO
+    double deadline = Now() + 60;
+    NSTimer *timeout = [NSTimer timerWithTimeInterval:.1
+                                              repeats:YES
                                                 block:^(NSTimer *timer) {
-                                                    [NSApp abortModal];
+                                                    if (ClotInterrupted || Now() >= deadline)
+                                                        [NSApp abortModal];
                                                 }];
     [NSRunLoop.mainRunLoop addTimer:timeout forMode:NSModalPanelRunLoopMode];
     NSModalResponse response = [alert runModal];
     [timeout invalidate];
-    if (response != NSAlertFirstButtonReturn || popup.indexOfSelectedItem < 0) {
+    if (ClotInterrupted || response != NSAlertFirstButtonReturn || popup.indexOfSelectedItem < 0) {
         *error = @"Window selection cancelled.";
         return nil;
     }

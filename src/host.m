@@ -14,10 +14,9 @@ static NSString *outputDir, *allowedApp;
 static uint32_t allowedID;
 static pid_t allowedPID;
 static double expires;
-static volatile sig_atomic_t interrupt;
 
 static void Interrupt(int sig) {
-    interrupt = 1;
+    ClotInterrupted = 1;
 }
 static NSData *JSON(id object) {
     return [NSJSONSerialization dataWithJSONObject:object options:0 error:NULL];
@@ -176,6 +175,7 @@ static NSDictionary *Start(NSDictionary *args, BOOL server, BOOL oneShot) {
             }
         }
     }
+    if (ClotInterrupted) return Problem(@"Recording cancelled before start.");
     active = [Recorder new];
     NSDictionary *result = [active begin:s];
     if (result[@"error"])
@@ -213,7 +213,7 @@ static void Service(void) {
             [NSApp sendEvent:event];
         }
         [active tick];
-        if (active.done || interrupt) Stop();
+        if (active.done || ClotInterrupted) Stop();
     }
 }
 
@@ -384,7 +384,7 @@ uint8_t clot_send(const uint8_t *bytes, size_t count) {
     if (flags < 0 || fcntl(STDOUT_FILENO, F_SETFL, flags | O_NONBLOCK) < 0) return 1;
     double deadline = Now() + 2;
     size_t off = 0;
-    while (off < count && !interrupt && Now() < deadline) {
+    while (off < count && !ClotInterrupted && Now() < deadline) {
         ssize_t sent = write(STDOUT_FILENO, bytes + off, count - off);
         if (sent > 0) {
             off += sent;
@@ -451,7 +451,7 @@ uint64_t clot_line(void) {
                 slot = pendingID;
                 return slot.length;
             }
-            if (interrupt) return 0;
+            if (ClotInterrupted) return 0;
             if (off == count) {
                 struct pollfd fd = {.fd = STDIN_FILENO, .events = POLLIN};
                 int rc = poll(&fd, 1, active ? 1 : -1);

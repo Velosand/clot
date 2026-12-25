@@ -6,7 +6,8 @@ import signal
 import subprocess as sp
 import tempfile
 import time
-from common import BIN, BUILD, Client, Fixture, checked_take, cli, inspect, play
+from common import BIN, BUILD, Client, Fixture, checked_take, cli, evidence, inspect, play
+from quality import opening
 
 root = Path(tempfile.mkdtemp(prefix="live-", dir=BUILD))
 doctor = cli("doctor", check=False)
@@ -14,20 +15,29 @@ assert doctor["unlocked"] and doctor["screen_recording"] and doctor["hardware_h2
 checks = {}
 
 
-def verify(label, data, frames=None, playback=False):
-    info = checked_take(data, expected=frames, playback=playback)
-    checks[label] = dict(take={k: v for k, v in data.items() if k not in ("path", "window_id")}, decode=info)
+def verify(label, data, frames=None, playback=False, motion=False):
+    folder = root / Path(data["path"]).stem if motion else None
+    info = checked_take(data, expected=frames, playback=playback, folder=folder)
+    if motion:
+        info["opening"] = opening(json.loads((folder/"decode.json").read_text()))
+    checks[label] = dict(take={k: v for k, v in data.items() if k not in ("path", "window_id", "recording_id")},
+                         decode=info)
     print(f"ok • {label} • {data['frames']} frames, {data['clicks']} clicks", flush=True)
 
 
 demo = cli("demo", "--duration", "1.8", "--out", root / "cli-demo.mp4")
 assert demo["clicks"] == 1 and demo["input"] == "demo"
-verify("CLI built-in window", demo, 108, True)
+verify("CLI built-in window", demo, 108, True, motion=True)
 
 with Fixture() as window:
     # Filter inside this process. No personal inventory is printed or retained.
-    rows = [r for r in cli("windows")["windows"] if r["window_id"] == window.wid]
-    assert len(rows) == 1 and rows[0]["width"] == 1120
+    for _ in range(12):
+        rows = [r for r in cli("windows")["windows"] if r["window_id"] == window.wid]
+        if len(rows) == 1 and (rows[0]["width"], rows[0]["height"]) == (1120, 670):
+            break
+        time.sleep(.05)
+    else:
+        raise AssertionError(f"Fixture never reached its content size: {rows}")
     title = f"clot test {window.p.pid}"
     assert rows[0]["title"] == title, "fixture title missing"
     by_name = cli("record", "--window", title, "--duration", "0.75", "--theme", "minimal",
@@ -82,7 +92,7 @@ with Fixture() as window:
         assert data["recording_id"] == start["recording_id"] and data["clicks"] == 1
         assert data["input"] == "cues" and data["pointer_frames"] > 85 and "trace" not in data
         assert c.call("stop_recording") == data
-        verify("MCP start, move, click, window move, stop and retry", data, playback=True)
+        verify("MCP start, move, click, window move, stop and retry", data, playback=True, motion=True)
         uncued = c.call("record_demo", dict(window_id=window.wid, duration=.65, out="hidden.mp4"))
         assert uncued["clicks"] == uncued["pointer_frames"] == 0
         verify("MCP un-cued external window", uncued, 39)
@@ -114,6 +124,15 @@ with Fixture() as window:
     checks["EOF cleanup"] = inspect(root / "disconnect.mp4")
     print("ok • MCP client disconnect", flush=True)
 
+    with Client("--output-dir", root, "--allow-app", rows[0]["app"]) as c:
+        approved = c.call("list_windows")["windows"]
+        assert any(w["window_id"] == window.wid for w in approved)
+        assert all(w["app"] == rows[0]["app"] for w in approved)
+        c.call("list_windows", {"pick": True}, fail=True)
+        data = c.call("record_demo", dict(window_id=window.wid, duration=.4, out="by-app.mp4"))
+        assert data["pointer_frames"] == data["clicks"] == 0
+        verify("MCP locally scoped app", data, 24)
+
 with Client("--output-dir", root) as c:
     with Fixture() as other:
         c.call("start_recording", dict(window_id=other.wid), fail=True)
@@ -132,5 +151,6 @@ try:
 finally:
     client.close()
 assert not list(root.glob(".clot.*")) and not list(root.glob("*.json")), "staging or trace leak"
-(root / "results.json").write_text(json.dumps(checks, indent=2)+"\n")
+proof = dict(binary_sha256=evidence.sha(BIN), macos=doctor["macos"], checks=checks)
+(root / "results.json").write_text(json.dumps(proof, indent=2)+"\n")
 print(f"ok • unapproved and closed windows fail safely • evidence in {root.name}/results.json")

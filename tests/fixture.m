@@ -16,6 +16,7 @@ int main(void) {
                                                     backing:NSBackingStoreBuffered
                                                       defer:NO];
         w.releasedWhenClosed = NO;
+        w.animationBehavior = NSWindowAnimationBehaviorNone;
         w.ignoresMouseEvents = YES;
         w.title = [NSString stringWithFormat:@"clot test %d", getpid()];
         Studio *v = [[Studio alloc] initWithFrame:NSMakeRect(0, 0, DemoW, DemoH)];

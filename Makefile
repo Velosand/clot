@@ -27,6 +27,7 @@ test: release check .build/motion
 	@. ./scripts/env.sh && cd src && BLOOD_NO_VERDICT_CACHE=1 "$$BLOOD" test
 	.build/motion
 	python3 tests/protocol.py
+	python3 tests/receipts.py
 	sh tests/install.sh
 
 .build:

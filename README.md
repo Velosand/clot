@@ -1,0 +1,216 @@
+<p align="center">
+  <img src="assets/clot-logo.svg" alt="clot" width="430">
+</p>
+
+<p align="center"><strong>Record a Mac window. Follow the clicks. Get an MP4.</strong><br>
+A native screen studio for humans and coding agents.</p>
+
+<p align="center">
+  <img alt="macOS 15+ Apple Silicon" src="https://img.shields.io/badge/macOS-15%2B%20Apple%20Silicon-26282d?style=flat-square&amp;labelColor=18191b">
+  <img alt="Binary 350.192 KB" src="https://img.shields.io/badge/binary-350.192%20KB-26282d?style=flat-square&amp;labelColor=18191b">
+  <img alt="60 FPS VideoToolbox" src="https://img.shields.io/badge/60%20FPS-VideoToolbox-26282d?style=flat-square&amp;labelColor=18191b">
+  <img alt="CLI + MCP" src="https://img.shields.io/badge/CLI-%2B%20MCP-26282d?style=flat-square&amp;labelColor=18191b">
+  <img alt="Blood + ObjC" src="https://img.shields.io/badge/Blood-%2B%20ObjC-26282d?style=flat-square&amp;labelColor=18191b">
+  <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-26282d?style=flat-square&amp;labelColor=18191b"></a>
+</p>
+
+## Quickstart
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/isthisben/clot/main/install.sh | sh && export PATH="$HOME/.local/bin:$PATH"
+clot record
+codex mcp add clot -- clot mcp
+```
+
+Choose a window, do the thing you want to show, then press **Ctrl-C** or click
+**Stop clot** in the menu bar. The MP4 lands in the current directory. Each click
+eases the camera toward the action and back out again.
+
+The installer expects a published [release](https://github.com/isthisben/clot/releases)
+and puts one executable in `~/.local/bin`. Keep that directory on your
+`PATH` for future sessions. From a checkout, [build locally](#build-and-test)
+and use `./dist/clot`.
+No Electron, FFmpeg or Blood installation is needed to run the binary.
+
+![A real clot recording of Forma, a red kinetic sculpture on a black canvas beside its controls](assets/forma.png)
+
+*Frame 220 of an unedited ten-second demo. [Capture details](benchmarks/demo.json).
+Run `clot demo --out forma.mp4` to record your own copy.*
+
+## Record
+
+```sh
+clot doctor
+clot windows
+clot record --window "Safari" --duration 12 --out walkthrough.mp4
+clot record --window 612 --theme minimal --fps 30
+clot record --display --res 4k --codec hevc --theme macos
+clot demo --out forma.mp4
+```
+
+The last command opens a small kinetic design tool, changes the geometry and
+ink, and expands the preview. It records that real AppKit window for ten seconds
+through the same capture pipeline. The scripted clicks stay inside the demo.
+
+| Option | Behavior |
+| --- | --- |
+| `--window NAME_OR_ID` | Select a window ID, app, bundle ID or title. Ambiguous names require an ID. |
+| `--display` | Record the entire main display, including other visible apps. Only the CLI offers this. |
+| `--fps 60` | Output rate from 1 to 60. Defaults to 60. |
+| `--res 1080p` | 1920 × 1080 by default. `4k` selects 3840 × 2160. |
+| `--theme blood` | Crimson gradient, `minimal` solid gray, or `macos` violet and peach. |
+| `--codec h264` | Hardware H.264 by default. `hevc` requires hardware HEVC. |
+| `--duration 7.5` | Stop after the nearest whole frame. Omit for an open-ended human take. |
+| `--out PATH` | New `.mp4` in an existing folder. Existing files are never replaced. |
+| `--no-pointer` | Hide the pointer and turn off click zooms and rings. |
+| `--json` | Print machine-readable results, including source rate, encoder rate, bytes and timings. |
+
+**Permissions.** Run `clot doctor` from the process that will launch clot.
+For other apps, allow that host under System Settings → Privacy & Security →
+Screen & System Audio Recording, then relaunch it. The Mac must be unlocked.
+Input Monitoring enables a listen-only click observer. Without it, clot polls
+the left-button counter. Accessibility is reported for diagnosis and is
+optional. The recorder never asks for keyboard input or changes privacy settings.
+
+**Scope.** A human take samples the system pointer only over the chosen window
+or display. An overlapping window hides the pointer from the recording. The
+stream excludes the system cursor, so a second pointer cannot appear behind
+the smoothed one. A closed or unavailable source ends capture and returns a
+warning with the playable portion when possible. Recordings are silent and
+local. There is no upload step or background service.
+
+## Give an agent a camera
+
+[Codex](https://developers.openai.com/codex/mcp/) can use the quickstart command.
+For [Claude Code](https://code.claude.com/docs/en/mcp), register the same stdio server.
+
+```sh
+claude mcp add --transport stdio clot -- clot mcp
+```
+
+For [Cursor](https://cursor.com/docs/context/mcp), put this entry in
+`.cursor/mcp.json`. Use the absolute binary path if the editor cannot see your shell's `PATH`.
+
+```json
+{
+  "mcpServers": {
+    "clot": { "command": "clot", "args": ["mcp"] }
+  }
+}
+```
+
+Try asking your agent to **call `record_demo` and return the local MP4 path**.
+With no arguments this runs the built-in demo. To record your own UI, use
+`list_windows` with `{"pick":true}` and choose one window locally. That choice
+allows one take started within five minutes. An unscoped server never returns
+a full desktop inventory.
+
+For repeatable runs, limit the server at launch. An ID is bound to the owning
+process. An app name or bundle ID permits all matching windows for the session.
+
+```sh
+clot mcp --allow-window 612 --output-dir "$HOME/Movies"
+clot mcp --allow-app com.example.MyApp
+```
+
+| MCP tool | Example arguments | Result |
+| --- | --- | --- |
+| `list_windows` | `{"pick":true}` | Locally approved IDs, apps, titles and point dimensions |
+| `start_recording` | `{"window_id":612,"out":"feature.mp4"}` | A recording ID once the first real frame is submitted |
+| `move_cursor` | `{"x":0.65,"y":0.40}` | Moves the pointer in the movie only |
+| `click_cue` | `{"x":0.65,"y":0.40}` | Adds a click ring and focuses the camera |
+| `stop_recording` | `{}` | Drains, verifies and saves the take. Safe to retry. |
+| `record_demo` | `{"window_id":612,"duration":8}` | Timed take of an approved window, or the built-in demo if the ID is omitted |
+
+The agent's UI driver performs the actual actions. External MCP recordings
+start with no pointer. Send a cue only for an action in the selected window.
+Coordinates run from `(0,0)` at its top left to `(1,1)` at its bottom right.
+Include browser chrome in the window bounds. A viewport-only point needs
+the viewport offset before normalization.
+
+Both recording tools accept `fps`, `res`, `theme`, `codec`, `duration` and `out`.
+MCP output is confined to a filename in the server's chosen directory. The
+default timeout is 120 seconds for start/stop and 10 seconds for one-shot
+takes. The limit is 600 seconds. Use start/stop when a take could exceed
+your client's tool timeout. Cancellation or disconnect finalizes the frames
+already recorded. One session owns one recording at a time.
+
+## Inside the binary
+
+```mermaid
+flowchart LR
+  CLI[Human CLI] --> Blood[Blood]
+  MCP[Agent over stdio] --> Blood
+  Blood --> Native[Objective-C session]
+  Native --> SCK[ScreenCaptureKit]
+  SCK --> GPU[Metal compositor]
+  Input[Mouse or explicit cues] --> Spring[Camera spring]
+  Spring --> GPU
+  GPU --> VT[VideoToolbox]
+  VT --> Writer[AVAssetWriter]
+  Writer --> MP4[Verified local MP4]
+```
+
+ScreenCaptureKit delivers images when the source changes. The compositor
+advances on a separate presentation clock, so the camera stays smooth over
+a motionless app. Hardware encoding is required and checked at runtime.
+The writer checks every compressed sample's timestamp before an exclusive
+rename makes the finished file visible.
+
+## Benchmarks
+
+<!-- measured:start -->
+Measured on an Apple M5 Pro running macOS 26.5.2. Recording values are
+medians across three 15-second captures of a separate, animated AppKit window.
+
+| Measurement | Result |
+| --- | ---: |
+| Stripped and signed executable | **350,192 bytes** |
+| Idle MCP server, no window selected | 9.27 MiB RSS |
+| Window-scoped server, idle → recording | 13.33 → 55.11 MiB RSS |
+| Highest observed recording RSS | 55.69 MiB |
+| ScreenCaptureKit deliveries | 84.790 fps |
+| Outputs with a fresh source delivery | 96.8% |
+| Hardware H.264 encode and mux | **60.060 fps** |
+| Mean submission to mux append | 7.477 ms |
+| Fully decoded output per take | 900 frames at 1080p60 |
+<!-- measured:end -->
+
+Source delivery varies with the window and desktop. An earlier run missed
+the freshness target. Both sets of measurements are preserved below.
+
+[Method, raw data and comparison](BENCHMARKS.md) · [Launch film source](video/)
+
+## Build and test
+
+Build on Apple Silicon with Xcode 26, Python 3.9+ and Blood 0.0.19.
+The bootstrap target checks the compiler archive against its pinned SHA-256
+and installs it under `.tools/` in this checkout. An existing pinned compiler
+on `PATH` or supplied through `BLOOD` also works.
+
+```sh
+make bootstrap
+make release
+make test
+make test-media
+make test-live
+make benchmark
+```
+
+`make test` runs Blood tests, native motion checks, malformed stdio requests
+and an offline installer test. The media suite uses generated surfaces. The
+live suite records only test-owned windows and needs an unlocked session
+with Screen Recording access. With both clients installed, `make test-clients`
+also checks Codex registration and a Claude Code connection in disposable
+profiles. Use [the film instructions](video/README.md)
+to render and verify the launch film.
+
+`scripts/build-release.sh` produces `dist/clot`, `dist/clot-macos-arm64.tar.gz`
+and its `.sha256` file. macOS 15.0 is the deployment target. The build is
+ad hoc signed. Developer ID signing, notarization and Gatekeeper behavior on
+a clean Mac are separate distribution checks.
+
+## License
+
+[MIT](LICENSE). See [third-party notices](licenses/) for the Blood runtime,
+Unicode data and native-kit protocol lineage.

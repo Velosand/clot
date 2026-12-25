@@ -4,6 +4,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #import <VideoToolbox/VideoToolbox.h>
+#include <signal.h>
 
 enum { DemoW = 1120, DemoH = 670 };
 typedef NS_ENUM(unsigned, Theme) { Blood, Minimal, MacOS };
@@ -30,6 +31,7 @@ static inline BOOL WaitFor(double seconds, BOOL (^test)(void)) {
     return test();
 }
 
+extern volatile sig_atomic_t ClotInterrupted;
 void PrepareApp(void);
 BOOL ScreenLocked(void);
 NSString *OneLine(NSString *s, NSUInteger limit);

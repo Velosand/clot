@@ -1,0 +1,63 @@
+{
+  "mode": "final",
+  "video_sha256": "03683e4e321bd8fa249e85f1c9e0f2c177155ec4d53b9108a2d01974779d107f",
+  "binary_sha256": "f317a5e60c0668355b58c7340811bac445f3e62dea07e68f2f904178d7e781e9",
+  "demo_sha256": "36e1ad1c581f1cc2a45252028ac62d5038b67b9a78b1444810e4669c82f8670a",
+  "seconds_to_render_and_decode": 17.467,
+  "audio_source": "original synth",
+  "pcm_sha256": "e6b63527445943a68f4b08fb83c00dbb600bc11059613c128249336c9ccf87c4",
+  "measurements_sha256": "3d246556d1d6328defc9a25afe49fb59c8021297e45c3e5612e6ecbac4106360",
+  "stats": {
+    "bytes": 350192,
+    "measured": true,
+    "idle_mib": 13.328125,
+    "recording_mib": 55.109375,
+    "latency_ms": 7.476736797123319,
+    "encode_fps": 60.06030281601873
+  },
+  "decode": {
+    "fps": 60,
+    "first_pts": 0,
+    "bytes": 60072502,
+    "tracks": 2,
+    "bad_pts": 0,
+    "width": 1920,
+    "duration_s": 32,
+    "min_step_s": 0.01666666666666572,
+    "black": 0,
+    "last_pts": 31.983333333333334,
+    "audio": {
+      "rate_hz": 48000,
+      "frames": 1536000,
+      "rms_dbfs": -12.82580700232364,
+      "channels": 2,
+      "codec": "aac ",
+      "start_s": 0,
+      "end_s": 32,
+      "sample_peak_dbfs": -1.6254259823834971
+    },
+    "playable": true,
+    "height": 1080,
+    "max_step_s": 0.016666666666669272,
+    "reader_complete": 1,
+    "decoded": 1920,
+    "codec": "avc1"
+  },
+  "seed": 21423,
+  "fps": 60,
+  "bpm": 128,
+  "sources": {
+    "README.md": "0ad567e4721a1faec941cae0a7ead2c9f9f4568144a0d5de14901ac8cd7e926d",
+    "art.m": "328dde6215d45bfb14b78a787fcea7f222c5a31c7188c301b5eb0138231cf3f0",
+    "brand.py": "098f43e38b44fb07f9eefaa9285d3fab4e1c754ed3f119b7de5d1b9a9889ee3b",
+    "brief.md": "03ba4a83f374bd56f9628100b7f27e24aa532e872a4bcf5face84ffa13b614cb",
+    "config.py": "d8ba887da75791ce4c49c4f24cd903757b1c8236d38d20a2c785ba7d563ec404",
+    "export.m": "cf6f2204b79b0b2d2ad03ede8634e7afea9f1ab35fe57d7c97ad1803a79fefad",
+    "film.config.json": "48bf30cec7aad6c084aa7b58d1e04dc180fe456982d29fe3d955aa06d6d93dd5",
+    "film.h": "0089a9b669ed165e1685c6465aa3cf08c6529bd15fe265b48276b1c26f1b1978",
+    "render.py": "7b05e859185fcda6e8cabdff422b58ded6ae46fc9f08e441e08b08ed302f3622",
+    "render.sh": "010aa638a20f29bd5a7e3d5bcc02f3988dcdfd3ed9a7c03c8fba4156bd170b10",
+    "score.c": "4654ba663788fbe449483f8f1c2040c2fa7c1fc2cd2c29bd8a2d45e17fc9042d",
+    "sheet.m": "c288dcb07bfd05bcc18072c353c1118f977e5046137bd7058a177d8bb380e2b7"
+  }
+}

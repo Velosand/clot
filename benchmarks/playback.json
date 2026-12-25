@@ -1,0 +1,91 @@
+{
+  "binary_sha256": "f317a5e60c0668355b58c7340811bac445f3e62dea07e68f2f904178d7e781e9",
+  "demo": {
+    "sha256": "36e1ad1c581f1cc2a45252028ac62d5038b67b9a78b1444810e4669c82f8670a",
+    "decode": {
+      "fps": 60,
+      "first_pts": 0,
+      "bytes": 22934772,
+      "tracks": 1,
+      "bad_pts": 0,
+      "width": 1920,
+      "duration_s": 10,
+      "min_step_s": 0.01666666666666572,
+      "black": 0,
+      "last_pts": 9.983333333333333,
+      "audio": {},
+      "playable": true,
+      "height": 1080,
+      "max_step_s": 0.016666666666667496,
+      "reader_complete": 1,
+      "decoded": 600,
+      "codec": "avc1",
+      "motion": {
+        "panel_initial_x": 1250.0,
+        "panel_zoom_x": 1034.0,
+        "panel_reset_x": 1250.0,
+        "max_zoom_step_px": 14,
+        "max_reverse_step_px": 0,
+        "red_probes_before": 1197.5,
+        "white_probes_after": 932,
+        "red_probes_end": 0.0,
+        "white_probes_end": 497.5,
+        "distinct_sample_hashes_first_second": 60
+      }
+    },
+    "playback": {
+      "ended": true,
+      "stalls": 0,
+      "frames_observed": 600,
+      "first_pts": 0.0,
+      "last_pts": 9.983333,
+      "largest_gap_s": 0.016667,
+      "elapsed_s": 10.133301
+    }
+  },
+  "launch": {
+    "sha256": "03683e4e321bd8fa249e85f1c9e0f2c177155ec4d53b9108a2d01974779d107f",
+    "decode": {
+      "fps": 60,
+      "first_pts": 0,
+      "bytes": 60072502,
+      "tracks": 2,
+      "bad_pts": 0,
+      "width": 1920,
+      "duration_s": 32,
+      "min_step_s": 0.01666666666666572,
+      "black": 0,
+      "last_pts": 31.983333333333334,
+      "audio": {
+        "rate_hz": 48000,
+        "frames": 1536000,
+        "rms_dbfs": -12.825807000389418,
+        "channels": 2,
+        "codec": "aac ",
+        "start_s": 0,
+        "end_s": 32,
+        "sample_peak_dbfs": -1.6254259823834971
+      },
+      "playable": true,
+      "height": 1080,
+      "max_step_s": 0.016666666666669272,
+      "reader_complete": 1,
+      "decoded": 1920,
+      "codec": "avc1"
+    },
+    "playback": {
+      "ended": true,
+      "stalls": 0,
+      "frames_observed": 1920,
+      "first_pts": 0.0,
+      "last_pts": 31.983333,
+      "largest_gap_s": 0.016667,
+      "elapsed_s": 32.287372
+    },
+    "audio_correlation": {
+      "in_sync": 0.9994749328653768,
+      "frame_early": -0.002449591952478003,
+      "frame_late": -8.746715345055831e-05
+    }
+  }
+}

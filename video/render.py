@@ -2,11 +2,10 @@
 """Native render driver. Run video/render.sh from any working directory."""
 from argparse import ArgumentParser
 from array import array
-import hashlib
+import sys
 import json
 from pathlib import Path
 import shutil
-from statistics import median
 import subprocess as sp
 import tempfile
 import time
@@ -19,9 +18,8 @@ DIST = ROOT/"dist"
 CONFIG = json.loads((HERE/"film.config.json").read_text())
 
 
-def sha(path):
-    with open(path, "rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest() if hasattr(hashlib, "file_digest") else hashlib.sha256(f.read()).hexdigest()
+sys.path.insert(0, str(ROOT / "scripts"))
+from evidence import capture, film_stats, sha
 
 
 def save(path, data):
@@ -78,38 +76,7 @@ def measurements(binary, file, allow_missing):
         return stats
     if not file.exists():
         raise SystemExit("No live benchmark results. Run make benchmark and pass --measurements PATH.")
-    data = json.loads(file.read_text())
-    if data["binary_bytes"] != stats["bytes"]:
-        raise SystemExit("Release size differs from the measured build. Run make benchmark again.")
-    if data["sha256"] != sha(binary):
-        raise SystemExit("Release hash differs from the measured binary. Pass its matching --measurements file.")
-    runs = [r for r in data["runs"] if r["case"].startswith("external-")]
-    if len(runs) < 3 or any(r["take"]["hardware"] is not True or r["take"]["frames"] != 900 or
-                            r["take"]["backend"] != "ScreenCaptureKit" or r["take"]["codec"] != "h264" or
-                            r["take"].get("warning") or r["take"]["capture_frames"] < 2 or
-                            r["decode"]["decoded"] != 900 or r["decode"]["width"] != 1920 or
-                            r["decode"]["height"] != 1080 or r["decode"]["fps"] != 60 or
-                            not r["decode"]["reader_complete"] or not r["decode"]["playable"] or
-                            r["decode"]["black"] or r["decode"]["bad_pts"] for r in runs):
-        raise SystemExit("Incomplete 1080p60 benchmark evidence.")
-    stats.update(measured=True, idle_mib=median(r["idle_median_kib"] for r in runs)/1024,
-                 recording_mib=median(r["median_kib"] for r in runs)/1024,
-                 latency_ms=median(r["take"]["mean_submit_to_mux_ms"] for r in runs),
-                 encode_fps=median(r["take"]["encode_fps"] for r in runs))
-    return stats
-
-
-def verify_take(path, binary):
-    receipt = path.with_suffix(".capture.json")
-    if not receipt.is_file():
-        raise SystemExit("The launch edit requires an unedited capture and its .capture.json. Run make demo.")
-    proof = json.loads(receipt.read_text())
-    take = proof["take"]
-    if (proof["binary_sha256"] != sha(binary) or proof["demo_sha256"] != sha(path) or
-            take["backend"] != "ScreenCaptureKit" or not take["hardware"] or
-            take.get("warning") or take["clicks"] != 3 or take["capture_frames"] < 2 or
-            take["frames"] != 600 or take["fps"] != 60):
-        raise SystemExit("The take, capture evidence and current release do not match.")
+    return film_stats(json.loads(file.read_text()), binary)
 
 
 def main():
@@ -150,7 +117,7 @@ def main():
     if demo == "-" and mode != "layout" and not proof:
         raise SystemExit("Missing real 10-second recording. Run make demo first.")
     if demo != "-":
-        verify_take(demo, binary)
+        capture(demo, binary)
     prepare(work)
     if stills:
         run(work/"renderer", mode, work, work/"stats.json", demo, "-")
@@ -186,4 +153,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (ValueError, KeyError, TypeError, FileNotFoundError) as error:
+        raise SystemExit(f"Cannot render: {error}") from None

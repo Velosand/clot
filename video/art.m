@@ -112,6 +112,13 @@ void Palette(unsigned char *base, size_t width, size_t height, size_t stride) {
             if ((!b && !r && !green) || (r == 255 && green == 255 && b == 255) ||
                 (r == 229 && green == 26 && b == 49))
                 continue;
+            // Studio whites and blacks usually decode a few codes off their
+            // endpoints. Snap those before dithering so type and clean panels
+            // don't acquire false dots from H.264 rounding.
+            if (MIN(r, MIN(green, b)) >= 243 || MAX(r, MAX(green, b)) <= 12) {
+                p[0] = p[1] = p[2] = r >= 243 ? 255 : 0;
+                continue;
+            }
             int k = bayer[y & 7][x & 7] * 4 + 2;
             int red = MAX(0, (r - green) * 255 / 203);
             int white = MAX(0, green - red * 26 / 255);

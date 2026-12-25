@@ -158,6 +158,7 @@
     cfg.preservesAspectRatio = NO; // Recompute the letterbox from live window geometry.
     cfg.minimumFrameInterval = kCMTimeZero;
     cfg.streamName = @"clot";
+    if (ClotInterrupted) return @"Recording cancelled before start.";
     _stream = [[SCStream alloc] initWithFilter:filter configuration:cfg delegate:self];
     NSError *attach = nil;
     if (![_stream addStreamOutput:self
@@ -173,8 +174,9 @@
             });
     }];
     WaitFor(5, ^BOOL {
-        return self->_latest || issue || self->_failure;
+        return self->_latest || issue || self->_failure || ClotInterrupted;
     });
+    if (ClotInterrupted) return @"Recording cancelled before start.";
     if (issue || _failure || !_latest)
         return issue.localizedDescription ?: _failure ?: @"No complete screen frame. Check the Mac is awake and unlocked.";
     return nil;
@@ -248,6 +250,10 @@ static CGEventRef Click(CGEventTapProxy proxy, CGEventType type, CGEventRef even
     _lastCount = -1;
     [self observe];
     Pump(.05);
+    if (ClotInterrupted) {
+        [self releaseCapture];
+        return Problem(@"Recording cancelled before start.");
+    }
     _start = Now();
     _lastCheck = _start;
     _active = YES;

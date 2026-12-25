@@ -27,7 +27,8 @@ The cut sheet, procedural graphics and synthesized score are deterministic.
 `make demo` calls the release binary's real `record_demo` tool over stdio. It
 saves a capture receipt with SHA-256 digests alongside the unedited MP4.
 For another take, move both files aside or use
-`python3 tests/demo.py --out dist/another.mp4` and pass `--demo dist/another.mp4`.
+`python3 tests/demo.py --out dist/another.mp4` and pass `--demo dist/another.mp4`
+to the renderer and to `python3 tests/verify.py`.
 
 | Command | Result |
 | --- | --- |

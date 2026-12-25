@@ -1,6 +1,6 @@
 """Local-only process helpers shared by protocol, capture and benchmark tests."""
 import json
-import os
+import sys
 from pathlib import Path
 import select
 import subprocess as sp
@@ -9,6 +9,8 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / "dist/clot"
 BUILD = ROOT / ".build"
+sys.path.insert(0, str(ROOT / "scripts"))
+import evidence
 
 
 def run(*args, timeout=30, check=True, **kwargs):

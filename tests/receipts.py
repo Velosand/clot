@@ -1,0 +1,44 @@
+"""Regression checks against real stored captures. Never synthesize release numbers."""
+from copy import deepcopy
+import json
+
+from common import BIN, ROOT, evidence
+
+
+def read(name):
+    return json.loads((ROOT / "benchmarks" / (name + ".json")).read_text())
+
+
+def reject(operation):
+    try:
+        operation()
+    except (ValueError, KeyError):
+        return
+    raise AssertionError("Invalid evidence was accepted")
+
+
+baseline = read("demo")
+evidence.validate_take(baseline["take"], baseline["decode"], 10)
+for section, key in [("take", "hardware"), ("take", "capture_fps"),
+                     ("decode", "visual_checks"), ("decode", "reader_complete")]:
+    broken = deepcopy(baseline)
+    del broken[section][key]
+    reject(lambda: evidence.validate_take(broken["take"], broken["decode"], 10))
+
+# The original weak run decoded successfully, but included long stretches
+# of repeated source images. It must not be trusted as release evidence.
+failed = read("first-run")
+for case in failed["runs"]:
+    reject(lambda: evidence.validate_take(case["take"], case["decode"], 15))
+
+measured = read("measurements")
+for case in measured["runs"]:
+    evidence.validate_take(case["take"], case["decode"], 15)
+if measured["sha256"] == evidence.sha(BIN):
+    evidence.film_stats(measured, BIN)
+    incomplete = deepcopy(measured)
+    incomplete["runs"].pop()
+    reject(lambda: evidence.film_stats(incomplete, BIN))
+    if failed["sha256"] == measured["sha256"]:
+        reject(lambda: evidence.film_stats(failed, BIN))
+print("ok • capture receipts, measured runs, missing data and low freshness rejected")

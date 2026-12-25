@@ -1,11 +1,10 @@
 """Measure the shipped process, never an instrumented replacement. No personal windows."""
 from pathlib import Path
-import hashlib
 import json
 import statistics
 import tempfile
 import time
-from common import BIN, BUILD, Client, Fixture, checked_take, cli, run
+from common import BIN, BUILD, Client, Fixture, checked_take, cli, evidence, run
 from quality import measure as visual_metrics
 
 root = Path(tempfile.mkdtemp(prefix="bench-", dir=BUILD))
@@ -61,23 +60,21 @@ def measure(c, name, args, window=None):
     return d
 
 
-evidence = dict(os=read("sw_vers", "-productVersion"), build=read("sw_vers", "-buildVersion"),
+report = dict(os=read("sw_vers", "-productVersion"), build=read("sw_vers", "-buildVersion"),
                 chip=read("sysctl", "-n", "machdep.cpu.brand_string"),
                 ram_bytes=int(read("sysctl", "-n", "hw.memsize")), binary_bytes=BIN.stat().st_size,
-                sha256=hashlib.sha256(BIN.read_bytes()).hexdigest(), runs=[])
+                sha256=evidence.sha(BIN), runs=[])
 for i in range(3):
     with Fixture() as window, Client("--allow-window", str(window.wid), "--output-dir", root) as c:
         time.sleep(.25)
-        evidence["runs"].append(measure(c, f"external-{i+1}", {"window_id":window.wid}, window))
-    (root/"measurements.json").write_text(json.dumps(evidence, indent=2)+"\n")
+        report["runs"].append(measure(c, f"external-{i+1}", {"window_id":window.wid}, window))
+    (root/"measurements.json").write_text(json.dumps(report, indent=2)+"\n")
 with Client("--output-dir", root) as c:
     time.sleep(.25)
-    evidence["runs"].append(measure(c, "own-demo", {"demo":True}))
-(root/"measurements.json").write_text(json.dumps(evidence, indent=2)+"\n")
+    report["runs"].append(measure(c, "own-demo", {"demo":True}))
+(root/"measurements.json").write_text(json.dumps(report, indent=2)+"\n")
 print("Measured data in", root / "measurements.json")
-for sample in evidence["runs"]:
-    ratio = sample["decode"]["fresh_fraction"]
-    assert ratio >= .70, f"{sample['case']} live-source coverage {ratio:.1%} is below the 70% floor"
+evidence.validated_runs(report, BIN)
 latest = root / "latest-measurements.json"
 latest.write_bytes((root/"measurements.json").read_bytes())
 latest.replace(BUILD/"latest-measurements.json")

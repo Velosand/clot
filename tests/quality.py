@@ -2,6 +2,19 @@
 from statistics import median
 
 
+def opening(rows, fps=60):
+    """The first real shape change is also visible in the short live tests."""
+    assert len(rows) >= round(fps*1.72)
+    sample = rows[round(.15*fps):round(.95*fps)]
+    initial = median(r[2] for r in sample)
+    zoom = median(r[2] for r in rows[round(1.67*fps):round(1.8*fps)])
+    colors = median(r[3] for r in sample)
+    distinct = len({r[6] for r in sample})
+    assert 1150 < initial < 1330 and 900 < zoom < initial - 110, (initial, zoom)
+    assert colors > 90 and distinct >= 12, (colors, distinct)
+    return dict(initial_x=initial, zoom_x=zoom, red_probes=colors, distinct_artwork_hashes=distinct)
+
+
 def measure(rows, fps=60):
     def series(start, end, column):
         return [r[column] for r in rows[round(start*fps):round(end*fps)]]
