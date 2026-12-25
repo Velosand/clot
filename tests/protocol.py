@@ -53,3 +53,20 @@ with tempfile.TemporaryDirectory(dir=BUILD) as folder:
         assert c.rpc("ping")["result"] == {}
     assert list(root.iterdir()) == [keep] and keep.read_bytes() == b"untouched"
 print("ok • CLI, all MCP tools, malformed input, scope, paths and fragmented transport")
+
+# A client that never reads stdout cannot wedge the recorder. Use a file for
+# stdin so the parent itself never blocks while feeding the test.
+import subprocess as sp
+import time
+with tempfile.TemporaryFile() as requests:
+    requests.write((json.dumps(dict(jsonrpc="2.0", method="ping", id="x"*45000)).encode()+b"\n")*12)
+    requests.seek(0)
+    stuck = sp.Popen([BIN, "mcp"], stdin=requests, stdout=sp.PIPE)
+    try:
+        assert stuck.wait(timeout=5) == 1
+    finally:
+        if stuck.poll() is None:
+            stuck.terminate()
+            stuck.wait(timeout=3)
+        stuck.stdout.close()
+print("ok • bounded stalled-reader cleanup")

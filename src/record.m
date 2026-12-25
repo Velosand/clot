@@ -264,7 +264,7 @@ static CGEventRef Click(CGEventTapProxy proxy, CGEventType type, CGEventRef even
         @"recording_id" : NSUUID.UUID.UUIDString,
         @"input" : _studio ? @"demo"
         : settings.human   ? (_tap ? @"event_tap" : @"mouse_counter")
-                           : @"cues"
+                           : (settings.agent ? @"cues" : @"hidden")
     } mutableCopy];
     return _summary;
 }
@@ -361,7 +361,12 @@ static CGEventRef Click(CGEventTapProxy proxy, CGEventType type, CGEventRef even
 - (NSDictionary *)end {
     double stopped = Now();
     [self releaseCapture];
-    if (_failure) _movie.failure = _failure;
+    // A vanished source stops sampling immediately. Keep any frames already
+    // accepted by a healthy encoder and explicitly mark the shorter result.
+    if (_failure && (!_summary || !_movie.submitted))
+        _movie.failure = _failure;
+    else if (_failure)
+        _summary[@"warning"] = _failure;
     [_movie finish];
     if (_movie.failure) return Problem(_movie.failure);
     NSInteger n = _movie.written;

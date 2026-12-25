@@ -37,14 +37,14 @@ SCShareableContent *Discover(BOOL own, NSString **error);
 NSArray<SCWindow *> *Windows(SCShareableContent *content);
 NSDictionary *Describe(SCWindow *w);
 SCWindow *Select(NSArray<SCWindow *> *windows, NSString *query, NSString **error);
-SCWindow *Choose(NSArray<SCWindow *> *windows, NSString **error);
+SCWindow *Choose(NSArray<SCWindow *> *windows, BOOL agent, NSString **error);
 BOOL MatchApp(SCWindow *w, NSString *query);
 CGRect Bounds(uint32_t wid, pid_t pid);
 
 @interface Settings : NSObject
 @property int width, height, fps;
 @property Theme theme;
-@property BOOL hevc, human, demo, display;
+@property BOOL hevc, human, demo, display, agent;
 @property double duration;
 @property (nonatomic, copy) NSString *path;
 @property (nonatomic, strong) SCWindow *window;

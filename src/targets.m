@@ -89,7 +89,7 @@ BOOL MatchApp(SCWindow *w, NSString *query) {
 }
 
 SCWindow *Select(NSArray<SCWindow *> *windows, NSString *query, NSString **error) {
-    if (!query.length) return Choose(windows, error);
+    if (!query.length) return Choose(windows, NO, error);
     if ([query rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location ==
         NSNotFound) {
         for (SCWindow *w in windows)
@@ -120,7 +120,7 @@ SCWindow *Select(NSArray<SCWindow *> *windows, NSString *query, NSString **error
     return nil;
 }
 
-SCWindow *Choose(NSArray<SCWindow *> *windows, NSString **error) {
+SCWindow *Choose(NSArray<SCWindow *> *windows, BOOL agent, NSString **error) {
     if (!windows.count) {
         *error = @"No capturable windows found.";
         return nil;
@@ -128,7 +128,11 @@ SCWindow *Choose(NSArray<SCWindow *> *windows, NSString **error) {
     PrepareApp();
     NSAlert *alert = [NSAlert new];
     alert.messageText = @"Choose a window for clot";
-    alert.informativeText = @"Only this window will be recorded. Close it or use the menu bar to stop.";
+    alert.informativeText =
+        agent
+            ? @"Allow one recording of this window. Start within 5 minutes. The take can run up to 10 "
+              @"minutes. Use Stop clot in the menu bar to finish early."
+            : @"Only this window will be recorded. Use Stop clot in the menu bar or press Ctrl-C to finish.";
     NSPopUpButton *popup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 410, 28) pullsDown:NO];
     for (SCWindow *w in windows) {
         NSString *label =

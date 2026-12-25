@@ -100,7 +100,8 @@ with Fixture() as window:
         data = c.unpack(message)
         assert data["clicks"] == 1
         verify("MCP one-shot and concurrent ping", data, 96, True)
-        job = c.request("tools/call", dict(name="record_demo", arguments=dict(duration=30, out="cancel.mp4")))
+        job = "ab"
+        c.p.stdin.write(br'{"jsonrpc":"2.0","id":"a\u0062","method":"tools/call","params":{"name":"record_demo","arguments":{"duration":30,"out":"cancel.mp4"}}}'+b"\n")
         c.rpc("ping")
         time.sleep(.38)
         c.send(dict(jsonrpc="2.0", method="notifications/cancelled", params=dict(requestId=job)))
@@ -125,8 +126,9 @@ with Fixture() as disappearing:
     time.sleep(.25)
 try:
     time.sleep(.5)
-    client.call("stop_recording", fail=True)
-    assert not (root / "gone.mp4").exists()
+    interrupted = client.call("stop_recording")
+    assert interrupted.get("warning") and interrupted["duration_s"] < 1
+    verify("Closed window saves only the earlier frames", interrupted)
 finally:
     client.close()
 assert not list(root.glob(".clot.*")) and not list(root.glob("*.json")), "staging or trace leak"

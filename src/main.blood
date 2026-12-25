@@ -9,6 +9,7 @@ pub extern service Native {
     fn cancel(request: [u8]) -> u64 = "clot_cancel";
     fn deferred() -> u64 = "clot_deferred";
     fn cli(op: [u8], args: [u8]) -> u8 = "clot_cli";
+    fn send(line: [u8]) -> u8 = "clot_send";
     fn close() -> u64 = "clot_close";
 }
 
@@ -43,10 +44,9 @@ pub fn main() -> u8 {
             let line = receive(n)
             let pending = Native.deferred()
             let response = if pending > 0 { tool_reply(line, receive(pending)) } else { rpc(line) }
-            if !response.is_empty() {
-                std.sys.Stdio.write_out("$response\n") catch {
-                    std.sys.IoError { .. } => { Native.close(); return 1 },
-                }
+            if !response.is_empty() && Native.send("$response\n") != 0 {
+                Native.close()
+                return 1
             }
         }
     }

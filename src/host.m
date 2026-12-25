@@ -1,4 +1,5 @@
 #import "clot.h"
+#import <fcntl.h>
 #import <poll.h>
 #import <signal.h>
 #import <sys/stat.h>
@@ -66,7 +67,9 @@ static NSDictionary *List(BOOL server, BOOL pick) {
     if (issue) return Problem(issue);
     if (server && pick) {
         if (allowedApp || (allowedID && !expires)) return Problem(@"This server has a fixed local scope.");
-        SCWindow *w = Choose(windows, &issue);
+        allowedID = 0;
+        allowedPID = 0;
+        SCWindow *w = Choose(windows, YES, &issue);
         if (!w) return Problem(issue);
         allowedID = w.windowID;
         allowedPID = w.owningApplication.processID;
@@ -147,6 +150,7 @@ static NSDictionary *Start(NSDictionary *args, BOOL server, BOOL oneShot) {
     if (server &&
         ((wid && !WindowID(wid)) || (args[@"demo"] && !s.demo) || (s.demo && wid) || (!wid && !s.demo)))
         return Problem(@"Choose exactly one approved window_id or demo=true.");
+    s.agent = server;
     s.human = !server && !s.demo && ![args[@"no-pointer"] boolValue];
     NSString *issue = nil;
     s.path = Output(args[@"out"], server, &issue);
@@ -176,8 +180,16 @@ static NSDictionary *Start(NSDictionary *args, BOOL server, BOOL oneShot) {
     NSDictionary *result = [active begin:s];
     if (result[@"error"])
         active = nil;
-    else
+    else {
         completed = nil;
+        // A picker choice authorizes exactly one take. A local command-line
+        // allowlist, by contrast, persists until the host exits.
+        if (server && wid && expires) {
+            allowedID = 0;
+            allowedPID = 0;
+            expires = 0;
+        }
+    }
     return result;
 }
 
@@ -253,17 +265,18 @@ static int Doctor(BOOL json) {
         puts(screen ? "✓ Screen Recording"
                     : "! Screen Recording — Allow your host in Privacy & Security → Screen & System Audio "
                       "Recording, then relaunch.");
-        puts(ax ? "✓ Accessibility"
-                : "! Accessibility — Enable your host in Privacy & Security → Accessibility, then relaunch.");
+        puts(
+            ax ? "✓ Accessibility"
+               : "· Accessibility off — Optional for clot. Manage it in Privacy & Security → Accessibility.");
         puts(listen ? "✓ Pointer events"
-                    : "! Pointer events — Allow your host in Privacy & Security → Input Monitoring for "
+                    : "· Using the mouse counter — Allow Input Monitoring for "
                       "precise clicks.");
         puts(ready ? "✓ Unlocked session" : "! Session locked — Unlock this Mac before capture.");
         puts(h264 ? "✓ VideoToolbox hardware H.264"
                   : "! H.264 — Close other encoders and retry on an Apple Silicon Mac.");
         puts(hevc ? "✓ VideoToolbox hardware HEVC" : "· Optional HEVC unavailable — Use --codec h264.");
     }
-    return screen && ax && ready && h264 && listen ? 0 : 1;
+    return screen && ready && h264 ? 0 : 1;
 }
 
 static NSString *Rate(id value) {
@@ -311,6 +324,8 @@ static int Human(NSString *op, NSDictionary *args) {
                    OneLine(row[@"title"], 76).UTF8String);
         }
     } else {
+        if (r[@"warning"])
+            fprintf(stderr, "clot: saved a partial recording. %s\n", [r[@"warning"] UTF8String]);
         printf("✓ %s\n  %.2f s  ·  %d×%d  ·  %s capture / %s encode fps  ·  %.2f MB\n",
                [r[@"path"] UTF8String], [r[@"duration_s"] doubleValue], [r[@"width"] intValue],
                [r[@"height"] intValue], Rate(r[@"capture_fps"]).UTF8String, Rate(r[@"encode_fps"]).UTF8String,
@@ -357,6 +372,30 @@ uint64_t clot_execute(const void *name, size_t n, const void *bytes, size_t len,
         return slot.length;
     }
 }
+// Backpressure must never pin the camera, the local stop button or the
+// time limit. Bound a reply to two seconds and keep servicing capture.
+uint8_t clot_send(const uint8_t *bytes, size_t count) {
+    int flags = fcntl(STDOUT_FILENO, F_GETFL);
+    if (flags < 0 || fcntl(STDOUT_FILENO, F_SETFL, flags | O_NONBLOCK) < 0) return 1;
+    double deadline = Now() + 2;
+    size_t off = 0;
+    while (off < count && !interrupt && Now() < deadline) {
+        ssize_t sent = write(STDOUT_FILENO, bytes + off, count - off);
+        if (sent > 0) {
+            off += sent;
+            continue;
+        }
+        if (sent < 0 && errno == EINTR) continue;
+        if (sent >= 0 || (errno != EAGAIN && errno != EWOULDBLOCK)) break;
+        Service();
+        struct pollfd fd = {.fd = STDOUT_FILENO, .events = POLLOUT};
+        int rc = poll(&fd, 1, active ? 2 : 25);
+        if ((rc < 0 && errno != EINTR) || (rc > 0 && (fd.revents & (POLLERR | POLLHUP | POLLNVAL)))) break;
+    }
+    fcntl(STDOUT_FILENO, F_SETFL, flags);
+    return off == count ? 0 : 1;
+}
+
 uint64_t clot_close(void) {
     @autoreleasepool {
         if (active) Stop();
@@ -371,7 +410,14 @@ uint64_t clot_read(void *dst, size_t cap) {
 }
 uint64_t clot_cancel(const void *request, size_t size) {
     @autoreleasepool {
-        if (pendingID && [pendingID isEqualToData:[NSData dataWithBytes:request length:size]]) {
+        if (!pendingID) return 0;
+        id expected = [NSJSONSerialization JSONObjectWithData:pendingID
+                                                      options:NSJSONReadingFragmentsAllowed
+                                                        error:NULL];
+        id given = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:request length:size]
+                                                   options:NSJSONReadingFragmentsAllowed
+                                                     error:NULL];
+        if ((Number(given) || [given isKindOfClass:NSString.class]) && [expected isEqual:given]) {
             pendingID = nil;
             Stop();
         }
