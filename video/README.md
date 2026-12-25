@@ -27,7 +27,8 @@ The cut sheet, procedural graphics and synthesized score are deterministic.
 `make demo` calls the release binary's real `record_demo` tool over stdio. It
 saves a capture receipt with SHA-256 digests alongside the unedited MP4.
 For the animated launch take, at least 95% of output frames must use a
-fresh source image and no gap between complete deliveries may reach 100 ms.
+fresh source image. Complete deliveries must span more than 9.9 seconds,
+with no gap of 100 ms or more.
 A failed take stays on disk for review. These checks are specific to the
 trailer. Static windows remain valid recording subjects.
 For another take, move both files aside or use

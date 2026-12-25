@@ -17,6 +17,7 @@
     pid_t _pid;
     uint64_t _clickSerial;
     CGRect _bounds;
+    double _nextDraw;
     double _requested, _lastCheck, _firstSource, _lastSource, _worstGap, _clickTime;
     NSInteger _captured, _idle, _fresh, _lastCount, _late, _visible, _limit;
     CGPoint _aim, _focus;
@@ -331,6 +332,15 @@ static CGEventRef Click(CGEventTapProxy proxy, CGEventType type, CGEventRef even
         _done = elapsed >= _limit * dt;
         return;
     }
+    // Let the real AppKit canvas animate independently of the output clock.
+    // Coalesce missed drawing deadlines instead of queueing obsolete views.
+    if (_studio && elapsed >= _nextDraw) {
+        double rate = _settings.fps * 1.5;
+        _nextDraw = (floor(elapsed * rate) + 1) / rate;
+        [_studio advance:elapsed];
+        [_studio display];
+        [CATransaction flush];
+    }
     double t = _movie.submitted * dt;
     if (elapsed < t) return;
     // Let an active source finish a pending delivery before reusing a frame.
@@ -386,13 +396,6 @@ static CGEventRef Click(CGEventTapProxy proxy, CGEventType type, CGEventRef even
             return [self->_renderer paint:c from:self->_latest to:output];
         }])
         _done = YES;
-    if (_studio && !_done && (!_limit || _movie.submitted < _limit)) {
-        // The first view was drawn before opening the stream. Give the next
-        // real AppKit update a full frame to reach ScreenCaptureKit.
-        [_studio advance:_movie.submitted * dt];
-        [_studio display];
-        [CATransaction flush];
-    }
 }
 
 - (NSDictionary *)end {

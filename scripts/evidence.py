@@ -52,7 +52,8 @@ def validate_demo(proof):
     require(proof["tool"] == "record_demo" and proof["take"]["input"] == "demo"
             and proof["take"]["pointer_frames"] == 600, "Expected the built-in MCP demo.")
     validate_take(proof["take"], proof["decode"], 10)
-    require(proof["decode"]["fresh_fraction"] >= .95 and proof["take"]["largest_source_gap_ms"] < 100,
+    require(proof["decode"]["fresh_fraction"] >= .95 and proof["take"]["largest_source_gap_ms"] < 100
+            and proof["take"]["capture_span_s"] > 9.9,
             "Demo source stuttered. Keep this take for inspection and record a new one for the trailer.")
 
 

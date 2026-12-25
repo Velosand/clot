@@ -26,6 +26,10 @@ stutter["take"]["largest_source_gap_ms"] = baseline["take"]["largest_source_gap_
 stutter["take"].update(fresh_output_frames=540, reused_frames=60)
 stutter["decode"]["fresh_fraction"] = .9
 reject(lambda: evidence.validate_demo(stutter))
+short_span = deepcopy(baseline)
+short_span["take"]["capture_span_s"] = 9.75
+short_span["take"]["capture_fps"] = (short_span["take"]["capture_frames"] - 1) / 9.75
+reject(lambda: evidence.validate_demo(short_span))
 missing = deepcopy(baseline)
 missing["decode"]["visual_checks"]["panel_zoom_x"] = -1
 reject(lambda: evidence.validate_take(missing["take"], missing["decode"], 10))
