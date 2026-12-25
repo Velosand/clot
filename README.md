@@ -22,6 +22,8 @@ clot record
 codex mcp add clot -- clot mcp
 ```
 
+If Gatekeeper blocks the ad hoc signed binary on first run, verify the [release checksum](https://github.com/isthisben/clot/releases/tag/v0.1.0) before running `xattr -dr com.apple.quarantine ~/.local/bin/clot`.
+
 Choose a window and walk through your demo. Each click eases the camera in
 and back out. Press **Ctrl-C** or click **Stop clot** in the menu bar to save
 the MP4 in the current directory. The clock shows minutes, seconds and frames.
@@ -32,7 +34,15 @@ and puts one executable in `~/.local/bin`. Keep that directory on your
 and use `./dist/clot`.
 No Electron, FFmpeg or Blood installation is needed to run the binary.
 
-![A real clot recording of Forma, a red kinetic sculpture on a black canvas beside its controls](assets/forma.png)
+## Launch film
+
+<!-- For inline playback, replace the poster line with a GitHub user-attachments URL on its own line. -->
+
+[![Watch the clot launch film. A red kinetic sculpture in Forma, recorded with clot.](assets/forma.png)][film]
+
+[▶ Watch with sound][film] · 32 seconds · 1080p60
+
+[film]: https://github.com/isthisben/clot/releases/download/v0.1.0/clot-launch.mp4
 
 *Frame 220 of an unedited ten-second demo. [Capture details](benchmarks/demo.json).
 Run `clot demo --out forma.mp4` to record your own copy.*
