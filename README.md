@@ -82,6 +82,9 @@ local. There is no upload step or background service.
 **Saving.** If another process claims the filename mid-take, clot keeps
 both files. Use the recovery path printed at the end. MCP and JSON results
 return the actual `path` alongside `recovered: true` and `requested_path`.
+If the destination becomes read-only, the verified movie can remain in its
+private staging folder. Paste the reported path into Finder’s **Go to Folder**
+dialog to open it.
 
 ## Give an agent a camera
 

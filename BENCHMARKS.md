@@ -141,8 +141,9 @@ original synthesized PCM at zero offset. The decoded peak was -1.63 dBFS.
 The [live test run](benchmarks/live.json) covers exact-title and ID selection,
 4K60 HEVC, Ctrl-C, moving a window, local app and ID scopes, clicks with
 explicit cues, silent pointer suppression, concurrent requests, partial
-input, timeout, cancellation, disconnect, retries, a filename claimed
-mid-recording and window closure.
+input, timeout, cancellation, disconnect, retries and window closure.
+It also verifies recovery when another writer claims a filename or the
+destination loses write access during a take.
 Separate disposable profiles verified the registration command in Codex CLI
 0.179.0 and an actual stdio connection from Claude Code 2.1.296. Locked-session
 refusal was also checked for the CLI and MCP without changing privacy settings.

@@ -145,6 +145,25 @@ with Fixture() as window:
         assert data["pointer_frames"] == data["clicks"] == 0
         verify("MCP locally scoped app", data, 24)
 
+    # Simulate a destination that loses write access after the private movie
+    # has been opened. Neither the requested nor the alternate name can win.
+    restricted = root / "restricted"
+    restricted.mkdir(mode=0o700)
+    with Client("--output-dir", restricted, "--allow-window", str(window.wid)) as c:
+        c.call("start_recording", dict(window_id=window.wid, out="blocked.mp4"))
+        time.sleep(.35)
+        try:
+            restricted.chmod(0o500)
+            saved = c.call("stop_recording")
+        finally:
+            restricted.chmod(0o700)
+        assert c.call("stop_recording") == saved
+    path = Path(saved["path"])
+    assert saved["recovered"] is True and Path(saved["requested_path"]) == restricted / "blocked.mp4"
+    assert path.parent.parent == restricted and path.parent.name.startswith(".clot.")
+    assert path.parent.stat().st_mode & 0o777 == 0o700 and not list(restricted.glob("*.mp4"))
+    verify("MCP unwritable destination keeps a private playable take", saved, playback=True)
+
 with Client("--output-dir", root) as c:
     with Fixture() as other:
         c.call("start_recording", dict(window_id=other.wid), fail=True)
