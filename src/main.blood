@@ -1,0 +1,53 @@
+namespace clot
+
+// The wire protocol, command grammar and process lifecycle live here. The
+// native service owns WindowServer resources and a single bounded input slot.
+pub extern service Native {
+    fn line() -> u64 = "clot_line";
+    fn read(mut buffer: [u8]) -> u64 = "clot_read";
+    fn execute(op: [u8], args: [u8], request: [u8]) -> u64 = "clot_execute";
+    fn cancel(request: [u8]) -> u64 = "clot_cancel";
+    fn deferred() -> u64 = "clot_deferred";
+    fn cli(op: [u8], args: [u8]) -> u8 = "clot_cli";
+    fn close() -> u64 = "clot_close";
+}
+
+priv fn receive(n: u64) -> str needs { Native } {
+    let buf = std.bytes.Bytes.zeroed(n)
+    if Native.read(mut buf.slice_mut(0, n)) != n { return "" }
+    buf.to_str() ?? ""
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, Native } {
+        let args = std.os.args()
+        if args.is_empty() || args[0] == "help" || args.contains("--help") || args.contains("-h") {
+            std.sys.Stdio.write_out(usage()) catch { std.sys.IoError { .. } => { return 1 } }
+            return 0
+        }
+        if args[0] == "--version" || args[0] == "-V" {
+            std.sys.Stdio.write_out("clot 0.1.0\n") catch { std.sys.IoError { .. } => { return 1 } }
+            return 0
+        }
+        let options = try { parse(args)? } catch {
+            Usage { why } => {
+                std.sys.Stdio.eprintln("clot: $why\nRun clot --help for usage.")
+                return 2
+            },
+        }
+        let status = Native.cli(args[0], options)
+        if args[0] != "mcp" || status != 0 { return status }
+        loop {
+            let n = Native.line()
+            if n == 0 { Native.close(); return 0 }
+            let line = receive(n)
+            let pending = Native.deferred()
+            let response = if pending > 0 { tool_reply(line, receive(pending)) } else { rpc(line) }
+            if !response.is_empty() {
+                std.sys.Stdio.write_out("$response\n") catch {
+                    std.sys.IoError { .. } => { Native.close(); return 1 },
+                }
+            }
+        }
+    }
+}

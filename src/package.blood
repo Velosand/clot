@@ -1,0 +1,14 @@
+Package {
+    name: "clot"
+    version: "0.1.0"
+    entry: "clot.main"
+    caps: [.Env, .Stdio]
+    ffi: Ffi {
+        symbols: ["clot_*"]
+        macos: Link {
+            c_sources: ["host.m", "targets.m", "record.m", "render.m", "movie.m", "demo.m"]
+            c_flags: ["-fobjc-arc", "-Wall", "-Wextra", "-Wno-c23-extensions", "-Wno-unused-parameter", "-Wno-deprecated-declarations", "-Os"]
+            frameworks: ["Foundation", "AppKit", "ApplicationServices", "CoreGraphics", "CoreMedia", "CoreVideo", "ScreenCaptureKit", "AVFoundation", "VideoToolbox", "QuartzCore", "Metal"]
+        }
+    }
+}

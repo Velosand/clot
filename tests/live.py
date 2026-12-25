@@ -1,0 +1,134 @@
+"""End-to-end tests on an unlocked Mac. Only test-owned windows are recorded."""
+import json
+from pathlib import Path
+import select
+import signal
+import subprocess as sp
+import tempfile
+import time
+from common import BIN, BUILD, Client, Fixture, checked_take, cli, inspect, play
+
+root = Path(tempfile.mkdtemp(prefix="live-", dir=BUILD))
+doctor = cli("doctor", check=False)
+assert doctor["unlocked"] and doctor["screen_recording"] and doctor["hardware_h264"], doctor
+checks = {}
+
+
+def verify(label, data, frames=None, playback=False):
+    info = checked_take(data, expected=frames, playback=playback)
+    checks[label] = dict(take={k: v for k, v in data.items() if k not in ("path", "window_id")}, decode=info)
+    print(f"ok • {label} • {data['frames']} frames, {data['clicks']} clicks", flush=True)
+
+
+demo = cli("demo", "--duration", "1.8", "--out", root / "cli-demo.mp4")
+assert demo["clicks"] == 1 and demo["input"] == "demo"
+verify("CLI built-in window", demo, 108, True)
+
+with Fixture() as window:
+    # Filter inside this process. No personal inventory is printed or retained.
+    rows = [r for r in cli("windows")["windows"] if r["window_id"] == window.wid]
+    assert len(rows) == 1 and rows[0]["width"] == 1120
+    title = f"clot test {window.p.pid}"
+    assert rows[0]["title"] == title, "fixture title missing"
+    by_name = cli("record", "--window", title, "--duration", "0.75", "--theme", "minimal",
+                  "--fps", "24", "--no-pointer", "--out", root / "by-title.mp4")
+    assert by_name["window_id"] == window.wid and by_name["pointer_frames"] == 0
+    verify("CLI exact title, static source", by_name, 18)
+    by_id = cli("record", "--window", window.wid, "--duration", "1", "--theme", "macos",
+                "--res", "4k", "--codec", "hevc", "--out", root / "4k.mp4")
+    assert by_id["width"] == 3840 and by_id["input"] in ("event_tap", "mouse_counter")
+    verify("CLI ID, live mouse observer, 4K HEVC", by_id, 60, True)
+    ctrl = root / "interrupt.mp4"
+    proc = sp.Popen([BIN, "record", "--window", str(window.wid), "--out", ctrl], stdout=sp.PIPE, stderr=sp.PIPE)
+    try:
+        assert select.select([proc.stderr], [], [], 10)[0]
+        ready = proc.stderr.readline()
+        assert b"Ctrl-C" in ready, ready
+        time.sleep(1.05)
+        proc.send_signal(signal.SIGINT)
+        out, err = proc.communicate(timeout=10)
+        assert proc.returncode == 0 and b"encode fps" in out and str(ctrl).encode() in out, (out, err)
+        checks["Ctrl-C"] = dict(decode=inspect(ctrl), playback=play(ctrl))
+        assert checks["Ctrl-C"]["decode"]["decoded"] >= 50
+        print("ok • Ctrl-C finalization and human summary", flush=True)
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            proc.wait(timeout=10)
+
+    with Client("--output-dir", root, "--allow-window", str(window.wid)) as c:
+        approved = c.call("list_windows")["windows"]
+        assert len(approved) == 1 and approved[0]["window_id"] == window.wid
+        c.call("start_recording", {"window_id": 4294967295}, fail=True)
+        args = dict(window_id=window.wid, out="external.mp4")
+        start = c.call("start_recording", args)
+        assert start["window_id"] == window.wid and not Path(start["path"]).exists()
+        c.call("start_recording", {"demo": True}, fail=True)
+        c.call("list_windows", {"pick": True}, fail=True)
+        for v in [-0.01, 1.01, None, False, "0.5"]:
+            c.call("move_cursor", dict(x=v, y=0.5), fail=True)
+        c.call("click_cue", dict(x=0.4, y=0.5, click=True), fail=True)
+        begin = time.monotonic()
+        for i in range(150):
+            time.sleep(max(0, begin+i/60-time.monotonic()))
+            pos = window.at(i/60)
+            click = pos.pop("click")
+            c.call("click_cue" if click else "move_cursor", pos)
+            if i == 48:
+                window.p.stdin.write(b"move\n")
+                assert select.select([window.p.stdout], [], [], 2)[0]
+                assert window.p.stdout.readline() == b"{}\n"
+        data = c.call("stop_recording")
+        assert data["recording_id"] == start["recording_id"] and data["clicks"] == 1
+        assert data["input"] == "cues" and data["pointer_frames"] > 85 and "trace" not in data
+        assert c.call("stop_recording") == data
+        verify("MCP start, move, click, window move, stop and retry", data, playback=True)
+        uncued = c.call("record_demo", dict(window_id=window.wid, duration=.65, out="hidden.mp4"))
+        assert uncued["clicks"] == uncued["pointer_frames"] == 0
+        verify("MCP un-cued external window", uncued, 39)
+        c.call("start_recording", dict(window_id=window.wid, duration=.5, out="auto.mp4"))
+        # A partial next line must not freeze the capture clock or deadline.
+        c.p.stdin.write(b'{"jsonrpc":"2.0","id":123,')
+        time.sleep(.8)
+        c.p.stdin.write(b'"method":"ping"}\n')
+        assert c.read()["id"] == 123
+        verify("MCP partial-line timeout", c.call("stop_recording"), 30)
+        deferred = c.request("tools/call", dict(name="record_demo", arguments=dict(duration=1.6, out="deferred.mp4")))
+        assert c.rpc("ping")["result"] == {}
+        message = c.read()
+        assert message["id"] == deferred
+        data = c.unpack(message)
+        assert data["clicks"] == 1
+        verify("MCP one-shot and concurrent ping", data, 96, True)
+        job = c.request("tools/call", dict(name="record_demo", arguments=dict(duration=30, out="cancel.mp4")))
+        c.rpc("ping")
+        time.sleep(.38)
+        c.send(dict(jsonrpc="2.0", method="notifications/cancelled", params=dict(requestId=job)))
+        assert c.rpc("ping")["result"] == {}
+        partial = c.call("stop_recording")
+        assert partial["duration_s"] < 3
+        verify("MCP cancellation finalizes a short take", partial)
+        c.call("start_recording", dict(window_id=window.wid, out="disconnect.mp4"))
+        time.sleep(.35)
+    checks["EOF cleanup"] = inspect(root / "disconnect.mp4")
+    print("ok • MCP client disconnect", flush=True)
+
+with Client("--output-dir", root) as c:
+    with Fixture() as other:
+        c.call("start_recording", dict(window_id=other.wid), fail=True)
+    assert c.call("list_windows")["windows"] == []
+
+with Fixture() as disappearing:
+    client = Client("--output-dir", root, "--allow-window", str(disappearing.wid))
+    client.init()
+    client.call("start_recording", dict(window_id=disappearing.wid, out="gone.mp4"))
+    time.sleep(.25)
+try:
+    time.sleep(.5)
+    client.call("stop_recording", fail=True)
+    assert not (root / "gone.mp4").exists()
+finally:
+    client.close()
+assert not list(root.glob(".clot.*")) and not list(root.glob("*.json")), "staging or trace leak"
+(root / "results.json").write_text(json.dumps(checks, indent=2)+"\n")
+print(f"ok • unapproved and closed windows fail safely • evidence in {root.name}/results.json")

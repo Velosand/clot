@@ -1,0 +1,253 @@
+#import "clot.h"
+#import <AVFoundation/AVFoundation.h>
+#import <sys/stat.h>
+#import <unistd.h>
+
+// A hardware request alone is insufficient. Verify the selected encoder after
+// preparation, both in doctor and in every real session.
+static OSStatus CreateEncoder(int w, int h, int fps, BOOL hevc, VTCompressionOutputCallback callback,
+                              void *owner, VTCompressionSessionRef *out) {
+    NSDictionary *spec = @{(id)kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder : @YES};
+    NSDictionary *source = @{
+        (id)kCVPixelBufferPixelFormatTypeKey : @(kCVPixelFormatType_32BGRA),
+        (id)kCVPixelBufferMetalCompatibilityKey : @YES,
+        (id)kCVPixelBufferIOSurfacePropertiesKey : @{}
+    };
+    OSStatus rc = VTCompressionSessionCreate(
+        NULL, w, h, hevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264, (__bridge CFDictionaryRef)spec,
+        (__bridge CFDictionaryRef)source, NULL, callback, owner, out);
+    if (rc) return rc;
+    int rate = (w > 1920 ? 58000000 : 19000000) * (hevc ? 0.72 : 1.0) * fmax(0.5, fps / 60.0);
+    NSDictionary *properties = @{
+        (id)kVTCompressionPropertyKey_RealTime : @YES,
+        (id)kVTCompressionPropertyKey_AllowFrameReordering : @NO,
+        (id)kVTCompressionPropertyKey_ProfileLevel : hevc ? (id)kVTProfileLevel_HEVC_Main_AutoLevel
+                                                          : (id)kVTProfileLevel_H264_High_AutoLevel,
+        (id)kVTCompressionPropertyKey_AverageBitRate : @(rate),
+        (id)kVTCompressionPropertyKey_MaxKeyFrameInterval : @(2 * fps),
+        (id)kVTCompressionPropertyKey_ExpectedFrameRate : @(fps),
+        (id)kVTCompressionPropertyKey_ColorPrimaries : (id)kCVImageBufferColorPrimaries_ITU_R_709_2,
+        (id)kVTCompressionPropertyKey_TransferFunction : (id)kCVImageBufferTransferFunction_sRGB,
+        (id)kVTCompressionPropertyKey_YCbCrMatrix : (id)kCVImageBufferYCbCrMatrix_ITU_R_709_2
+    };
+    rc = VTSessionSetProperties(*out, (__bridge CFDictionaryRef)properties);
+    if (!rc) rc = VTCompressionSessionPrepareToEncodeFrames(*out);
+    CFTypeRef used = NULL;
+    if (!rc)
+        rc = VTSessionCopyProperty(*out, kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder, NULL,
+                                   &used);
+    BOOL hardware = used && CFEqual(used, kCFBooleanTrue);
+    if (used) CFRelease(used);
+    return rc ?: (hardware ? 0 : kVTVideoEncoderNotAvailableNowErr);
+}
+
+BOOL HardwareAvailable(BOOL hevc) {
+    VTCompressionSessionRef vt = NULL;
+    OSStatus rc = CreateEncoder(1920, 1080, 60, hevc, NULL, NULL, &vt);
+    if (vt) {
+        VTCompressionSessionInvalidate(vt);
+        CFRelease(vt);
+    }
+    return rc == 0;
+}
+
+@implementation Movie {
+    Settings *_settings;
+    VTCompressionSessionRef _vt;
+    AVAssetWriter *_writer;
+    AVAssetWriterInput *_track;
+    NSString *_privateDir;
+    NSURL *_temp;
+    double _sentAt[64];
+}
+
+- (void)receive:(CMSampleBufferRef)sample status:(OSStatus)status flags:(VTEncodeInfoFlags)flags {
+    @synchronized(self) {
+        if (self.failure) return;
+        if (status || !sample || (flags & kVTEncodeInfo_FrameDropped)) {
+            self.failure = [NSString stringWithFormat:@"VideoToolbox dropped a sample (%d).", status];
+            return;
+        }
+        if (CMTimeCompare(CMSampleBufferGetPresentationTimeStamp(sample),
+                          CMTimeMake(_written, _settings.fps)) != 0) {
+            self.failure = @"Out-of-order encoder output.";
+            return;
+        }
+        if (!_track) {
+            _track =
+                [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo
+                                                   outputSettings:nil
+                                                 sourceFormatHint:CMSampleBufferGetFormatDescription(sample)];
+            _track.expectsMediaDataInRealTime = YES;
+            _track.mediaTimeScale = _settings.fps * 1000;
+            if (![_writer canAddInput:_track]) {
+                self.failure = @"Cannot mux compressed video.";
+                return;
+            }
+            [_writer addInput:_track];
+            if (![_writer startWriting]) {
+                self.failure = _writer.error.localizedDescription ?: @"Writer start failed.";
+                return;
+            }
+            [_writer startSessionAtSourceTime:kCMTimeZero];
+        }
+        double limit = Now() + 0.5;
+        while (!_track.readyForMoreMediaData && Now() < limit)
+            usleep(1000);
+        if (!_track.readyForMoreMediaData || ![_track appendSampleBuffer:sample]) {
+            self.failure = _writer.error.localizedDescription ?: @"Writer stalled. Check free disk space.";
+            return;
+        }
+        _lastOutput = Now();
+        if (!_written) _firstOutput = _lastOutput;
+        double latency = _lastOutput - _sentAt[_written % 64];
+        _totalEncode += latency;
+        _worstEncode = fmax(_worstEncode, latency);
+        _written++;
+    }
+}
+
+static void Encoded(void *ref, void *token, OSStatus status, VTEncodeInfoFlags flags,
+                    CMSampleBufferRef sample) {
+    @autoreleasepool {
+        [(__bridge Movie *)ref receive:sample status:status flags:flags];
+    }
+}
+
+- (instancetype)initWithSettings:(Settings *)settings {
+    if (!(self = [super init])) return nil;
+    _settings = settings;
+    NSString *dir = settings.path.stringByDeletingLastPathComponent;
+    char *template = strdup([[dir stringByAppendingPathComponent:@".clot.XXXXXX"] fileSystemRepresentation]);
+    if (!template || !mkdtemp(template)) {
+        free(template);
+        self.failure = @"Cannot create a private recording in that directory.";
+        return self;
+    }
+    _privateDir = [NSFileManager.defaultManager stringWithFileSystemRepresentation:template
+                                                                            length:strlen(template)];
+    free(template);
+    _temp = [NSURL fileURLWithPath:[_privateDir stringByAppendingPathComponent:@"take.mp4"]];
+    NSError *error = nil;
+    _writer = [[AVAssetWriter alloc] initWithURL:_temp fileType:AVFileTypeMPEG4 error:&error];
+    if (!_writer) {
+        self.failure = error.localizedDescription;
+        return self;
+    }
+    _writer.shouldOptimizeForNetworkUse = YES;
+    OSStatus rc = CreateEncoder(settings.width, settings.height, settings.fps, settings.hevc, Encoded,
+                                (__bridge void *)self, &_vt);
+    _hardware = !rc;
+    if (rc)
+        self.failure = [NSString
+            stringWithFormat:@"Hardware %@ unavailable (%d).", settings.hevc ? @"HEVC" : @"H.264", rc];
+    return self;
+}
+
+- (BOOL)append:(BOOL (^)(CVPixelBufferRef))paint {
+    if (self.failure) return NO;
+    @synchronized(self) {
+        if (_submitted - _written >= 64) {
+            self.failure = @"Encoder queue full.";
+            return NO;
+        }
+    }
+    CVPixelBufferRef pb = NULL;
+    CVPixelBufferPoolRef pool = VTCompressionSessionGetPixelBufferPool(_vt);
+    if (!pool || CVPixelBufferPoolCreatePixelBuffer(NULL, pool, &pb)) {
+        self.failure = @"No encoder surface.";
+        return NO;
+    }
+    if (!paint(pb)) {
+        CVPixelBufferRelease(pb);
+        self.failure = @"Metal composition failed.";
+        return NO;
+    }
+    double sent = Now();
+    @synchronized(self) {
+        _sentAt[_submitted % 64] = sent;
+    }
+    OSStatus rc = VTCompressionSessionEncodeFrame(_vt, pb, CMTimeMake(_submitted, _settings.fps),
+                                                  CMTimeMake(1, _settings.fps), NULL, NULL, NULL);
+    CVPixelBufferRelease(pb);
+    if (rc) {
+        self.failure = [NSString stringWithFormat:@"Encode failed (%d).", rc];
+        return NO;
+    }
+    _submitted++;
+    return YES;
+}
+
+- (BOOL)validTimeline {
+    // Read the actual muxed sample table before making the file visible.
+    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:_temp
+                                            options:@{AVURLAssetPreferPreciseDurationAndTimingKey : @YES}];
+    AVAssetTrack *track = [asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
+    if (!track || track.naturalSize.width != _settings.width || track.naturalSize.height != _settings.height)
+        return NO;
+    AVAssetReader *r = [[AVAssetReader alloc] initWithAsset:asset error:NULL];
+    AVAssetReaderTrackOutput *out = [[AVAssetReaderTrackOutput alloc] initWithTrack:track outputSettings:nil];
+    out.alwaysCopiesSampleData = NO;
+    if (![r canAddOutput:out]) return NO;
+    [r addOutput:out];
+    if (![r startReading]) return NO;
+    NSInteger n = 0;
+    CMSampleBufferRef s;
+    while ((s = [out copyNextSampleBuffer])) {
+        // Passthrough reads also return zero-sample edit and drain markers.
+        if (!CMSampleBufferGetNumSamples(s)) {
+            CFRelease(s);
+            continue;
+        }
+        double pts = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(s));
+        CFRelease(s);
+        if (!isfinite(pts) || fabs(pts - (double)n / _settings.fps) > 0.00004) return NO;
+        n++;
+    }
+    return r.status == AVAssetReaderStatusCompleted && n == _written;
+}
+
+- (void)finish {
+    if (_vt) {
+        OSStatus rc = VTCompressionSessionCompleteFrames(_vt, kCMTimeInvalid);
+        if (rc && !self.failure) self.failure = @"Encoder flush failed.";
+        VTCompressionSessionInvalidate(_vt);
+    }
+    if (!_written || _written != _submitted || self.failure) {
+        self.failure = self.failure ?: @"Incomplete sample count.";
+        if (_writer.status == AVAssetWriterStatusWriting) [_writer cancelWriting];
+        return;
+    }
+    [_track markAsFinished];
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    [_writer finishWritingWithCompletionHandler:^{
+        dispatch_semaphore_signal(done);
+    }];
+    if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC)) ||
+        _writer.status != AVAssetWriterStatusCompleted) {
+        self.failure = _writer.error.localizedDescription ?: @"Mux timeout.";
+        return;
+    }
+    if (![self validTimeline]) {
+        self.failure = @"MP4 sample verification failed.";
+        return;
+    }
+    // Exclusive rename is atomic on the same volume. A competing writer or
+    // symlink at the final path is never overwritten.
+    if (chmod(_temp.fileSystemRepresentation, 0600) ||
+        renamex_np(_temp.fileSystemRepresentation, _settings.path.fileSystemRepresentation, RENAME_EXCL))
+        self.failure = [NSString stringWithFormat:@"Cannot save MP4 (%s).", strerror(errno)];
+}
+
+- (void)dealloc {
+    if (_vt) {
+        VTCompressionSessionInvalidate(_vt);
+        CFRelease(_vt);
+    }
+    // AVAssetWriter can keep a sibling .sb- file while fast-start atoms are
+    // relocated. Dispose of the writer before removing its private staging area.
+    _track = nil;
+    _writer = nil;
+    if (_privateDir) [NSFileManager.defaultManager removeItemAtPath:_privateDir error:NULL];
+}
+@end

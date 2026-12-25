@@ -1,0 +1,57 @@
+#import "../src/clot.h"
+#import <poll.h>
+
+// Separate process. The test driver advances the app and receives the position
+// of the resulting local mouse event. It can only animate this specific view.
+int main(void) {
+    @autoreleasepool {
+        id activity =
+            [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep
+                                                         reason:@"Updating a test window"];
+        [NSApplication sharedApplication];
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        [NSApp finishLaunching];
+        NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(32, 48, DemoW, DemoH)
+                                                  styleMask:NSWindowStyleMaskBorderless
+                                                    backing:NSBackingStoreBuffered
+                                                      defer:NO];
+        w.releasedWhenClosed = NO;
+        w.ignoresMouseEvents = YES;
+        w.title = [NSString stringWithFormat:@"clot test %d", getpid()];
+        Studio *v = [[Studio alloc] initWithFrame:NSMakeRect(0, 0, DemoW, DemoH)];
+        w.contentView = v;
+        v.wantsLayer = YES;
+        [v advance:0];
+        [w orderBack:nil];
+        [w display];
+        [CATransaction flush];
+        printf("%ld\n", w.windowNumber);
+        fflush(stdout);
+        double until = Now() + 75;
+        while (Now() < until) {
+            @autoreleasepool {
+                [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.001]];
+                struct pollfd fd = {.fd = 0, .events = POLLIN};
+                if (poll(&fd, 1, 3) <= 0) continue;
+                char line[80];
+                if (!fgets(line, sizeof(line), stdin)) break;
+                if (!strncmp(line, "move", 4)) {
+                    [w setFrameOrigin:NSMakePoint(56, 76)];
+                    puts("{}");
+                    fflush(stdout);
+                    continue;
+                }
+                NSInteger count = v.clicks;
+                [v advance:atof(line)];
+                [v display];
+                [CATransaction flush];
+                printf("{\"x\":%.6f,\"y\":%.6f,\"click\":%s}\n", v.pointer.x, v.pointer.y,
+                       v.clicks != count ? "true" : "false");
+                fflush(stdout);
+            }
+        }
+        [w close];
+        [NSProcessInfo.processInfo endActivity:activity];
+        return 0;
+    }
+}

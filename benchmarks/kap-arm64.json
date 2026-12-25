@@ -1,0 +1,9 @@
+{
+  "release": "https://github.com/wulkano/Kap/releases/tag/v3.6.0",
+  "archive": "Kap-3.6.0-arm64-mac.zip",
+  "zip_bytes": 119687412,
+  "app_regular_files": 142,
+  "app_bytes": 339300119,
+  "electron_framework_bytes": 194564120,
+  "sha512_base64": "vPrLaWftNk9kH8znDUzldPshrQe8iydZ6bkYtTekEkJGsaHiCfAeZ/PFk/QzJM6sH6+Tv/X9+pqv3DJLUd7b/w=="
+}

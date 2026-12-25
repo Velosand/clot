@@ -1,0 +1,430 @@
+#import "clot.h"
+#import <poll.h>
+#import <signal.h>
+#import <sys/stat.h>
+#import <unistd.h>
+
+// Serialized on the main thread. The event tap, stream deliveries, UI and
+// request loop all share the same owner. Only Movie sees encoder callbacks.
+static Recorder *active;
+static NSDictionary *completed;
+static NSData *slot, *pendingID;
+static NSString *outputDir, *allowedApp;
+static uint32_t allowedID;
+static pid_t allowedPID;
+static double expires;
+static volatile sig_atomic_t interrupt;
+
+static void Interrupt(int sig) {
+    interrupt = 1;
+}
+static NSData *JSON(id object) {
+    return [NSJSONSerialization dataWithJSONObject:object options:0 error:NULL];
+}
+static void PrintJSON(NSDictionary *d) {
+    NSData *data = JSON(d);
+    fwrite(data.bytes, 1, data.length, stdout);
+    putchar('\n');
+    fflush(stdout);
+}
+static BOOL Keys(NSDictionary *args, NSArray *allowed) {
+    for (NSString *key in args)
+        if (![allowed containsObject:key]) return NO;
+    return YES;
+}
+static BOOL WindowID(id n) {
+    return Number(n) && [n doubleValue] >= 1 && [n doubleValue] <= UINT32_MAX &&
+           [n doubleValue] == [n unsignedIntValue];
+}
+static BOOL Allowed(SCWindow *window) {
+    if (allowedApp) return MatchApp(window, allowedApp);
+    return allowedID && allowedID == window.windowID && allowedPID == window.owningApplication.processID &&
+           (!expires || Now() <= expires);
+}
+static NSString *BindWindow(NSNumber *wid) {
+    NSString *issue = nil;
+    NSArray *windows = Windows(Discover(NO, &issue));
+    if (issue) return issue;
+    for (SCWindow *w in windows)
+        if (w.windowID == wid.unsignedIntValue) {
+            allowedID = w.windowID;
+            allowedPID = w.owningApplication.processID;
+            return nil;
+        }
+    return @"The allowed window is unavailable. Run clot windows to find its current ID.";
+}
+static NSDictionary *List(BOOL server, BOOL pick) {
+    if (server && !pick && !allowedApp && (!allowedID || (expires && Now() > expires))) {
+        return @{
+            @"windows" : @[],
+            @"hint" : @"Call list_windows with pick=true for a local choice, or launch clot mcp with "
+                      @"--allow-app or --allow-window."
+        };
+    }
+    NSString *issue = nil;
+    NSArray *windows = Windows(Discover(NO, &issue));
+    if (issue) return Problem(issue);
+    if (server && pick) {
+        if (allowedApp || (allowedID && !expires)) return Problem(@"This server has a fixed local scope.");
+        SCWindow *w = Choose(windows, &issue);
+        if (!w) return Problem(issue);
+        allowedID = w.windowID;
+        allowedPID = w.owningApplication.processID;
+        expires = Now() + 300;
+    }
+    NSMutableArray *result = [NSMutableArray array];
+    for (SCWindow *w in windows)
+        if (!server || Allowed(w)) [result addObject:Describe(w)];
+    return @{@"windows" : result};
+}
+
+static NSString *Output(NSString *name, BOOL server, NSString **issue) {
+    if (!name) {
+        NSDateFormatter *fmt = [NSDateFormatter new];
+        fmt.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+        fmt.dateFormat = @"yyyyMMdd-HHmmss";
+        name = [NSString stringWithFormat:@"clot-%@-%@.mp4", [fmt stringFromDate:NSDate.date],
+                                          [NSUUID.UUID.UUIDString substringToIndex:6].lowercaseString];
+    }
+    if (![name isKindOfClass:NSString.class] || ![name.pathExtension.lowercaseString isEqual:@"mp4"] ||
+        [name rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location != NSNotFound) {
+        *issue = @"Use a new filename ending in .mp4.";
+        return nil;
+    }
+    if (server && ([name containsString:@"/"] || [name hasPrefix:@"~"])) {
+        *issue = @"Pass a filename only. The MCP output directory is chosen locally.";
+        return nil;
+    }
+    if (!server) name = name.stringByExpandingTildeInPath;
+    NSString *path = name.isAbsolutePath ? name : [outputDir stringByAppendingPathComponent:name];
+    NSString *parent = path.stringByDeletingLastPathComponent.stringByResolvingSymlinksInPath;
+    BOOL isDir = NO;
+    if (![NSFileManager.defaultManager fileExistsAtPath:parent isDirectory:&isDir] || !isDir ||
+        (server && ![parent isEqual:outputDir])) {
+        *issue = @"The output directory must already exist and be accessible.";
+        return nil;
+    }
+    path = [parent stringByAppendingPathComponent:path.lastPathComponent];
+    struct stat st;
+    if (lstat(path.fileSystemRepresentation, &st) == 0 || errno != ENOENT) {
+        *issue = @"Output already exists or is inaccessible. Choose another .mp4 file.";
+        return nil;
+    }
+    return path;
+}
+
+static NSDictionary *Start(NSDictionary *args, BOOL server, BOOL oneShot) {
+    if (active || pendingID) return Problem(@"A recording is already active.");
+    if (server &&
+        !Keys(args,
+              oneShot ? @[ @"window_id", @"fps", @"res", @"theme", @"duration", @"codec", @"out" ]
+                      : @[ @"demo", @"window_id", @"fps", @"res", @"theme", @"duration", @"codec", @"out" ]))
+        return Problem(@"Unexpected recording option.");
+    Settings *s = [Settings new];
+    NSNumber *fps = args[@"fps"] ?: @60;
+    NSNumber *duration = args[@"duration"] ?: (oneShot ? @10 : (server ? @120 : nil));
+    NSString *res = args[@"res"] ?: @"1080p", *theme = args[@"theme"] ?: @"blood",
+             *codec = args[@"codec"] ?: @"h264";
+    if (!Number(fps) || fps.doubleValue != fps.intValue || fps.intValue < 1 || fps.intValue > 60)
+        return Problem(@"FPS must be an integer from 1 to 60.");
+    if (duration &&
+        (!Number(duration) || duration.doubleValue < .1 || duration.doubleValue > (server ? 600 : 86400)))
+        return Problem(server ? @"Duration must be 0.1–600 seconds."
+                              : @"Duration must be 0.1–86400 seconds.");
+    if (![@[ @"1080p", @"4k" ] containsObject:res]) return Problem(@"Resolution must be 1080p or 4k.");
+    if (![@[ @"blood", @"minimal", @"macos" ] containsObject:theme])
+        return Problem(@"Theme must be blood, minimal or macos.");
+    if (![@[ @"h264", @"hevc" ] containsObject:codec]) return Problem(@"Codec must be h264 or hevc.");
+    s.width = [res isEqual:@"4k"] ? 3840 : 1920;
+    s.height = s.width * 9 / 16;
+    s.fps = fps.intValue;
+    s.duration = duration.doubleValue;
+    s.hevc = [codec isEqual:@"hevc"];
+    s.theme = [theme isEqual:@"minimal"] ? Minimal : ([theme isEqual:@"macos"] ? MacOS : Blood);
+    NSNumber *wid = args[@"window_id"];
+    s.display = !server && [args[@"display"] boolValue];
+    s.demo = (oneShot && !wid) || args[@"demo"] == (__bridge id)kCFBooleanTrue;
+    if (server &&
+        ((wid && !WindowID(wid)) || (args[@"demo"] && !s.demo) || (s.demo && wid) || (!wid && !s.demo)))
+        return Problem(@"Choose exactly one approved window_id or demo=true.");
+    s.human = !server && !s.demo && ![args[@"no-pointer"] boolValue];
+    NSString *issue = nil;
+    s.path = Output(args[@"out"], server, &issue);
+    if (!s.path) return Problem(issue);
+    if (ScreenLocked()) return Problem(@"Unlock the Mac, then try again.");
+    if (!s.demo) {
+        SCShareableContent *content = Discover(NO, &issue);
+        if (!content) return Problem(issue);
+        if (s.display) {
+            for (SCDisplay *d in content.displays)
+                if (d.displayID == CGMainDisplayID()) s.screen = d;
+            if (!s.screen) return Problem(@"The main display is unavailable.");
+        } else {
+            NSArray *windows = Windows(content);
+            if (server) {
+                for (SCWindow *w in windows)
+                    if (w.windowID == wid.unsignedIntValue && Allowed(w)) s.window = w;
+                if (!s.window)
+                    return Problem(@"Window unavailable or outside local scope. Use list_windows first.");
+            } else {
+                s.window = Select(windows, args[@"window"], &issue);
+                if (!s.window) return Problem(issue);
+            }
+        }
+    }
+    active = [Recorder new];
+    NSDictionary *result = [active begin:s];
+    if (result[@"error"])
+        active = nil;
+    else
+        completed = nil;
+    return result;
+}
+
+static NSDictionary *Stop(void) {
+    if (active) {
+        completed = [active end];
+        active = nil;
+    }
+    return completed ?: Problem(@"No recording in this session.");
+}
+static void Service(void) {
+    if (!active) return;
+    @autoreleasepool {
+        Pump(.001);
+        for (int i = 0; i < 8; i++) {
+            NSEvent *event = [NSApp nextEventMatchingMask:NSEventMaskAny
+                                                untilDate:nil
+                                                   inMode:NSDefaultRunLoopMode
+                                                  dequeue:YES];
+            if (!event) break;
+            [NSApp sendEvent:event];
+        }
+        [active tick];
+        if (active.done || interrupt) Stop();
+    }
+}
+
+static NSDictionary *Command(NSString *op, NSDictionary *a, NSData *rpcID) {
+    if (![a isKindOfClass:NSDictionary.class]) return Problem(@"Expected an object for arguments.");
+    if ([op isEqual:@"list_windows"]) {
+        if (active) return Problem(@"Finish the active take before changing window selection.");
+        if (!Keys(a, @[ @"pick" ]) ||
+            (a[@"pick"] && a[@"pick"] != (id)kCFBooleanTrue && a[@"pick"] != (id)kCFBooleanFalse))
+            return Problem(@"Expected an optional pick boolean.");
+        return List(YES, [a[@"pick"] boolValue]);
+    }
+    if ([op isEqual:@"stop_recording"]) return a.count ? Problem(@"Stop takes no arguments.") : Stop();
+    if ([op isEqual:@"move_cursor"] || [op isEqual:@"click_cue"]) {
+        if (!active || active.settings.demo) return Problem(@"Cues require an active external window.");
+        NSNumber *x = a[@"x"], *y = a[@"y"];
+        if (a.count != 2 || !Number(x) || !Number(y) || x.doubleValue < 0 || x.doubleValue > 1 ||
+            y.doubleValue < 0 || y.doubleValue > 1)
+            return Problem(@"Expected normalized x and y, each between 0 and 1.");
+        [active cue:CGPointMake(x.doubleValue, y.doubleValue) click:[op isEqual:@"click_cue"]];
+        return @{@"clicks" : @(active.clicks)};
+    }
+    BOOL oneShot = [op isEqual:@"record_demo"];
+    if (!oneShot && ![op isEqual:@"start_recording"]) return Problem(@"Unknown tool.");
+    NSDictionary *answer = Start(a, YES, oneShot);
+    // Defer only this response. The Blood loop can still serve pings, cues,
+    // manual stop and cancellation while the camera runs.
+    if (oneShot && !answer[@"error"]) {
+        pendingID = rpcID;
+        return nil;
+    }
+    return answer;
+}
+
+static int Doctor(BOOL json) {
+    BOOL screen = CGPreflightScreenCaptureAccess(), ax = AXIsProcessTrusted();
+    BOOL listen = CGPreflightListenEventAccess(), ready = !ScreenLocked();
+    BOOL h264 = HardwareAvailable(NO), hevc = HardwareAvailable(YES);
+    if (json)
+        PrintJSON(@{
+            @"screen_recording" : @(screen),
+            @"accessibility" : @(ax),
+            @"listen_events" : @(listen),
+            @"unlocked" : @(ready),
+            @"hardware_h264" : @(h264),
+            @"hardware_hevc" : @(hevc)
+        });
+    else {
+        puts(screen ? "✓ Screen Recording"
+                    : "! Screen Recording — Allow your host in Privacy & Security → Screen & System Audio "
+                      "Recording, then relaunch.");
+        puts(ax ? "✓ Accessibility"
+                : "! Accessibility — Enable your host in Privacy & Security → Accessibility, then relaunch.");
+        puts(listen ? "✓ Pointer events"
+                    : "! Pointer events — Allow your host in Privacy & Security → Input Monitoring for "
+                      "precise clicks.");
+        puts(ready ? "✓ Unlocked session" : "! Session locked — Unlock this Mac before capture.");
+        puts(h264 ? "✓ VideoToolbox hardware H.264"
+                  : "! H.264 — Close other encoders and retry on an Apple Silicon Mac.");
+        puts(hevc ? "✓ VideoToolbox hardware HEVC" : "· Optional HEVC unavailable — Use --codec h264.");
+    }
+    return screen && ax && ready && h264 && listen ? 0 : 1;
+}
+
+static NSString *Rate(id value) {
+    return Number(value) ? [NSString stringWithFormat:@"%.2f", [value doubleValue]] : @"idle";
+}
+static int Human(NSString *op, NSDictionary *args) {
+    BOOL json = [args[@"json"] boolValue];
+    if ([op isEqual:@"doctor"]) return Doctor(json);
+    if ([op isEqual:@"mcp"]) {
+        allowedApp = args[@"allow-app"];
+        if (args[@"allow-window"]) {
+            NSString *why = BindWindow(args[@"allow-window"]);
+            if (why) {
+                fprintf(stderr, "clot: %s\n", why.UTF8String);
+                return 1;
+            }
+        }
+        return 0;
+    }
+    NSDictionary *r = nil;
+    BOOL listing = [op isEqual:@"windows"];
+    if (listing)
+        r = List(NO, NO);
+    else {
+        r = Start(args, NO, [op isEqual:@"demo"]);
+        if (active) {
+            if (!json)
+                fprintf(stderr, "● Recording %d×%d at %d fps  ·  Ctrl-C to finish\n", active.settings.width,
+                        active.settings.height, active.settings.fps);
+            while (active)
+                Service();
+            r = completed;
+        }
+    }
+    if (json)
+        PrintJSON(r);
+    else if (r[@"error"])
+        fprintf(stderr, "clot: %s\n", [r[@"error"] UTF8String]);
+    else if (listing) {
+        printf("%-9s %-22s %-13s %s\n", "ID", "APP", "SIZE (pt)", "TITLE");
+        for (NSDictionary *row in r[@"windows"]) {
+            NSString *size = [NSString stringWithFormat:@"%@×%@", row[@"width"], row[@"height"]];
+            printf("%-9u %-22s %-14s %s\n", [row[@"window_id"] unsignedIntValue],
+                   OneLine(row[@"app"], 21).UTF8String, size.UTF8String,
+                   OneLine(row[@"title"], 76).UTF8String);
+        }
+    } else {
+        printf("✓ %s\n  %.2f s  ·  %d×%d  ·  %s capture / %s encode fps  ·  %.2f MB\n",
+               [r[@"path"] UTF8String], [r[@"duration_s"] doubleValue], [r[@"width"] intValue],
+               [r[@"height"] intValue], Rate(r[@"capture_fps"]).UTF8String, Rate(r[@"encode_fps"]).UTF8String,
+               [r[@"bytes"] doubleValue] / 1e6);
+    }
+    return r[@"error"] ? 1 : 0;
+}
+
+uint8_t clot_cli(const void *name, size_t n, const void *bytes, size_t len) {
+    @autoreleasepool {
+        signal(SIGINT, Interrupt);
+        signal(SIGTERM, Interrupt);
+        signal(SIGPIPE, SIG_IGN);
+        NSString *op = [[NSString alloc] initWithBytes:name length:n encoding:NSUTF8StringEncoding];
+        NSDictionary *args = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:bytes length:len]
+                                                             options:0
+                                                               error:NULL];
+        if (!args) {
+            fprintf(stderr, "clot: invalid command options\n");
+            return 2;
+        }
+        NSString *cwd = NSFileManager.defaultManager.currentDirectoryPath;
+        NSString *folder = [args[@"output-dir"] stringByExpandingTildeInPath] ?: cwd;
+        if (!folder.isAbsolutePath) folder = [cwd stringByAppendingPathComponent:folder];
+        outputDir = folder.stringByResolvingSymlinksInPath;
+        BOOL dir = NO;
+        if (![NSFileManager.defaultManager fileExistsAtPath:outputDir isDirectory:&dir] || !dir) {
+            fprintf(stderr, "clot: output directory does not exist\n");
+            return 2;
+        }
+        return (uint8_t)Human(op, args);
+    }
+}
+
+uint64_t clot_execute(const void *name, size_t n, const void *bytes, size_t len, const void *request,
+                      size_t size) {
+    @autoreleasepool {
+        NSString *op = [[NSString alloc] initWithBytes:name length:n encoding:NSUTF8StringEncoding];
+        NSDictionary *args = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:bytes length:len]
+                                                             options:0
+                                                               error:NULL];
+        NSDictionary *answer = Command(op, args, [NSData dataWithBytes:request length:size]);
+        slot = answer ? JSON(answer) : nil;
+        return slot.length;
+    }
+}
+uint64_t clot_close(void) {
+    @autoreleasepool {
+        if (active) Stop();
+        return 0;
+    }
+}
+uint64_t clot_read(void *dst, size_t cap) {
+    if (cap != slot.length) return 0;
+    [slot getBytes:dst length:cap];
+    slot = nil;
+    return cap;
+}
+uint64_t clot_cancel(const void *request, size_t size) {
+    @autoreleasepool {
+        if (pendingID && [pendingID isEqualToData:[NSData dataWithBytes:request length:size]]) {
+            pendingID = nil;
+            Stop();
+        }
+        return 0;
+    }
+}
+uint64_t clot_deferred(void) {
+    @autoreleasepool {
+        if (!pendingID || active) return 0;
+        pendingID = nil;
+        slot = JSON(completed);
+        return slot.length;
+    }
+}
+
+uint64_t clot_line(void) {
+    static char data[4096];
+    static size_t off, count;
+    static NSMutableData *line;
+    static BOOL overflow;
+    @autoreleasepool {
+        if (!line) line = [NSMutableData data];
+        for (;;) {
+            Service();
+            if (pendingID && !active) {
+                slot = pendingID;
+                return slot.length;
+            }
+            if (interrupt) return 0;
+            if (off == count) {
+                struct pollfd fd = {.fd = STDIN_FILENO, .events = POLLIN};
+                int rc = poll(&fd, 1, active ? 1 : -1);
+                if (rc < 0 && errno == EINTR) continue;
+                if (rc < 0) return 0;
+                if (!rc) continue;
+                ssize_t size = read(STDIN_FILENO, data, sizeof(data));
+                if (size < 0 && errno == EINTR) continue;
+                if (size <= 0) return 0;
+                off = 0;
+                count = size;
+            }
+            char *nl = memchr(data + off, '\n', count - off);
+            size_t end = nl ? (size_t)(nl - data) : count;
+            if (line.length + end - off > 65536) overflow = YES;
+            if (!overflow) [line appendBytes:data + off length:end - off];
+            off = end + (nl != NULL);
+            if (nl) {
+                if (!line.length && !overflow) continue;
+                slot = overflow ? [NSData dataWithBytes:"!" length:1] : line;
+                line = nil;
+                overflow = NO;
+                return slot.length;
+            }
+        }
+    }
+}

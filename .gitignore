@@ -1,0 +1,15 @@
+.DS_Store
+/.tools/
+/.build/
+/dist/
+/src/.blood/
+/recordings/
+*.mp4
+*.mov
+*.wav
+*.m4a
+
+__pycache__/
+*.pyc
+
+/HANDOFF.md

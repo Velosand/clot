@@ -1,0 +1,55 @@
+"""No window enumeration or screen permissions required."""
+from pathlib import Path
+import json
+import tempfile
+from common import BIN, BUILD, Client, run
+
+assert run(BIN, "--version").stdout == b"clot 0.1.0\n"
+assert b"clot record" in run(BIN, "--help").stdout
+for args in (["bad"], ["windows", "--display"], ["record", "--window"], ["record", "--fps", "1.5"],
+             ["demo", "--fps", "1000"], ["record", "--duration", "nan"], ["record", "--duration", "0"],
+             ["record", "--window", "App", "--display"], ["record", "--out", "a.mp4", "--out", "b.mp4"],
+             ["mcp", "--allow-window", "5", "--allow-app", "Example"], ["mcp", "--allow-window", "-1"]):
+    r = run(BIN, *args, check=False)
+    assert r.returncode == 2 and b"clot:" in r.stderr, args
+
+with tempfile.TemporaryDirectory(dir=BUILD) as folder:
+    root = Path(folder)
+    keep = root / "existing.mp4"
+    keep.write_bytes(b"untouched")
+    for option, value in [("--out", keep), ("--out", root / "invalid.mov"),
+                          ("--codec", "vp9"), ("--res", "8k"), ("--theme", "bubbles")]:
+        result = run(BIN, "demo", option, value, "--json", check=False)
+        assert result.returncode == 1 and "error" in json.loads(result.stdout)
+    assert keep.read_bytes() == b"untouched"
+    with Client("--output-dir", folder) as c:
+        tools = c.rpc("tools/list")["result"]["tools"]
+        assert {t["name"] for t in tools} == {"list_windows", "start_recording", "stop_recording",
+                                             "move_cursor", "click_cue", "record_demo"}
+        for t in tools:
+            assert t["inputSchema"]["additionalProperties"] is False
+        assert c.call("list_windows")["windows"] == []
+        assert c.call("stop_recording", fail=True)["error"]
+        c.call("click_cue", dict(x=0.1, y=0.2), fail=True)
+        for args in [{}, [], None, 25, {"window_id": False}, {"window_id": 1.5}, {"demo": "yes"},
+                     {"demo": True, "window_id": 3}, {"demo": False}, {"demo": True, "duration": True},
+                     {"demo": True, "duration": 900}, {"demo": True, "fps": 61}, {"demo": True, "fps": 59.9},
+                     {"demo": True, "theme": None}, {"demo": True, "out": "a/../x.mp4"},
+                     {"demo": True, "out": "/tmp/x.mp4"}, {"demo": True, "out": "existing.mp4"},
+                     {"display": True}, {"demo": True, "script": "no"}]:
+            c.call("start_recording", args, fail=True)
+        c.call("record_demo", {"out": "../escape.mp4"}, fail=True)
+        assert c.rpc("no/such/method")["error"]["code"] == -32601
+        assert c.rpc("tools/call", {"name": "unknown"})["error"]["code"] == -32602
+        assert c.rpc("tools/call", {})["error"]["code"] == -32602
+        for line, code in [(b"{", -32700), (b'{"method":"ping"}', -32600), (b"{ }garbage", -32700),
+                           (b'{"jsonrpc":"2.0","id":true,"method":"ping"}', -32600),
+                           (b"a"*65537, -32700), (b"\xff\xff", -32700)]:
+            c.p.stdin.write(line+b"\n")
+            assert c.read()["error"]["code"] == code
+        c.p.stdin.write(b'\n\n{"jsonrpc":"2.0","id":12,"meth')
+        c.p.stdin.write(b'od":"ping"}\r\n')
+        assert c.read()["id"] == 12
+        assert c.rpc("ping")["result"] == {}
+    assert list(root.iterdir()) == [keep] and keep.read_bytes() == b"untouched"
+print("ok • CLI, all MCP tools, malformed input, scope, paths and fragmented transport")

@@ -1,0 +1,140 @@
+namespace clot
+
+priv fn raw_json(c: std.json.Cursor) -> str {
+    std.text.from_utf8_slice(c.raw() ?? b"") ?? ""
+}
+
+priv struct Schema {
+    properties: str
+    extra: str
+}
+
+priv fn tool(name: str, description: str, fields: Schema) -> str {
+    let schema = "{\"type\":\"object\",\"properties\":{${fields.properties}},\"additionalProperties\":false${fields.extra}}"
+    "{\"name\":\"$name\",\"description\":${std.json.encode(description)},\"inputSchema\":$schema}"
+}
+
+priv fn tools() -> str {
+    let coordinate = "{\"type\":\"number\",\"minimum\":0,\"maximum\":1}"
+    let point = "\"x\":$coordinate,\"y\":$coordinate"
+    let xy = ",\"required\":[\"x\",\"y\"]"
+    let wid = "\"window_id\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":4294967295}"
+    let opts = """
+    "duration":{"type":"number","minimum":0.1,"maximum":600},
+    "fps":{"type":"integer","minimum":1,"maximum":60},
+    "res":{"type":"string","enum":["1080p","4k"]},
+    "theme":{"type":"string","enum":["blood","minimal","macos"]},
+    "codec":{"type":"string","enum":["h264","hevc"]},
+    "out":{"type":"string","description":"An unused .mp4 filename inside the server output directory."}
+    """
+    let fields = opts.replace("\n", "")
+    let pick = "\"pick\":{\"type\":\"boolean\",\"description\":\"Ask the local user to select a window.\"}"
+    let a = tool("list_windows",
+        "List locally approved windows. Without a startup scope use pick=true to open the native chooser. Selection never falls back to display capture.",
+        Schema { properties: pick, extra: "" })
+    let b = tool("start_recording",
+        "Record an approved window until stop_recording or timeout (default 120s). Use demo=true for the built-in app. External pointers are hidden until cued.",
+        Schema {
+            properties: "$wid,\"demo\":{\"type\":\"boolean\",\"const\":true},$fields",
+            extra: ",\"oneOf\":[{\"required\":[\"window_id\"]},{\"required\":[\"demo\"]}]"
+        })
+    let c = tool("move_cursor",
+        "Move the recorded pointer only. Coordinates are normalized to the whole selected window, from its top left. Does not send system input.",
+        Schema { properties: point.clone(), extra: xy.clone() })
+    let d = tool("click_cue",
+        "Mark a click and focus the recorded camera at normalized x,y. Your driver performs the actual click. Does not send system input.",
+        Schema { properties: point, extra: xy })
+    let e = tool("stop_recording",
+        "Finalize the MP4 and return its path, size, source and encoder measurements. A retry returns the last result.",
+        Schema { properties: "", extra: "" })
+    let f = tool("record_demo",
+        "Record a timed take, default 10s. Omit window_id for a real scripted interaction inside clot's own AppKit window. Supply an approved ID for an external take with no synthetic pointer.",
+        Schema { properties: "$wid,$fields", extra: "" })
+    "{\"tools\":[$a,$b,$c,$d,$e,$f]}"
+}
+
+priv fn known(name: str) -> bool {
+    match name {
+        "list_windows" | "start_recording" | "move_cursor" | "click_cue" | "stop_recording" | "record_demo" => true,
+        _ => false,
+    }
+}
+
+priv fn reject(id: str, code: i32, why: str) -> str {
+    "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":$code,\"message\":${std.json.encode(why)}}}"
+}
+
+priv fn tool_reply(id: str, answer: str) -> str {
+    if answer.is_empty() { return reject(id, -32603, "No native response") }
+    let bad = (std.json.Cursor.new(answer).get_field("error") ?? .None).is_some()
+    let content = "{\"type\":\"text\",\"text\":${std.json.encode(answer)}}"
+    let body = "{\"content\":[$content],\"isError\":$bad,\"structuredContent\":$answer}"
+    "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$body}"
+}
+
+priv fn dispatch(req: std.json.Cursor, id: str, method: str) -> str needs { Native } fails { std.json.Bad } {
+    let body = match method {
+        "initialize" => {
+            let client = req.field("params")?.str_or("protocolVersion", "")?
+            let version = match client {
+                "2024-11-05" | "2025-03-26" | "2025-06-18" | "2025-11-25" => client.clone(),
+                _ => "2025-11-25",
+            }
+            "{\"protocolVersion\":\"$version\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"clot\",\"version\":\"0.1.0\"}}"
+        },
+        "ping" => "{}",
+        "tools/list" => tools(),
+        "tools/call" => {
+            let p = req.field("params")?
+            let op = p.field("name")?.as_str()?
+            if !known(op) { return reject(id, -32602, "Unknown tool") }
+            let args = if p.get_field("arguments")? is .Some(value) { raw_json(value) } else { "{}" }
+            let n = Native.execute(op, args, id)
+            if n == 0 && op == "record_demo" { return "" }
+            return tool_reply(id, receive(n))
+        },
+        _ => { return reject(id, -32601, "Unknown method") },
+    }
+    "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$body}"
+}
+
+priv fn rpc(line: str) -> str needs { Native } {
+    let req = std.json.Cursor.new(line)
+    let rest = req
+    if !(try rest.skip_value()).is_ok() || !rest.at_end() { return reject("null", -32700, "Parse error") }
+    let method = req.str_or("method", "") ?? ""
+    if method.is_empty() || (req.str_or("jsonrpc", "") ?? "") != "2.0" {
+        return reject("null", -32600, "Invalid request")
+    }
+    let .Some(token) = (req.get_field("id") ?? .None) else {
+        if method == "notifications/cancelled" {
+            let p = req.field("params") ?? req
+            if (p.get_field("requestId") ?? .None) is .Some(job) { Native.cancel(raw_json(job)) }
+        }
+        return ""
+    }
+    let k = token.kind() ?? .Null
+    if !(k is .Number) && !(k is .Str) { return reject("null", -32600, "Invalid id") }
+    let id = raw_json(token)
+    dispatch(req, id, method) ?? reject(id, -32602, "Invalid parameters")
+}
+
+test "MCP catalog is one valid JSON line with the six dispatchable tools" {
+    let names = ["list_windows", "start_recording", "move_cursor", "click_cue", "stop_recording", "record_demo"]
+    let encoded = tools()
+    assert !encoded.contains("\n")
+    let catalog = std.json.Cursor.new(encoded).field("tools")?
+    for name in names {
+        assert known(name)
+        assert encoded.contains("\"name\":\"$name\"")
+    }
+    assert catalog.raw()?.len() > 0
+    assert !known("shell")
+}
+
+test "errors preserve JSON IDs and safely quote messages" {
+    let reply = reject("\"A-1\"", -32602, "a \"quote\"")
+    let c = std.json.Cursor.new(reply)
+    assert c.field("id")?.as_str()? == "A-1"
+    assert c.field("error")?.field("message")?.as_str()? == "a \"quote\""
+}
