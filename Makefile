@@ -4,7 +4,7 @@ OBJC := -Os -fobjc-arc -Wall -Wextra -Wno-unused-parameter -Wno-c23-extensions -
 MEDIA := -framework Foundation -framework AVFoundation -framework AppKit -framework CoreGraphics -framework CoreMedia -framework CoreVideo -framework VideoToolbox -framework ImageIO -framework QuartzCore
 NATIVE := $(MEDIA) -framework ApplicationServices -framework Metal -framework ScreenCaptureKit
 SRC := $(wildcard src/*.blood src/*.m src/*.h src/*.metal)
-.PHONY: all bootstrap release check test test-media test-live benchmark demo film verify
+.PHONY: all bootstrap release check test test-media test-live test-clients benchmark-idle benchmark demo film verify
 
 all: release
 
@@ -12,8 +12,11 @@ bootstrap:
 	sh scripts/bootstrap.sh
 
 release: dist/clot
+	@if ! test -s dist/clot-macos-arm64.tar.gz || ! test -s dist/clot-macos-arm64.tar.gz.sha256; then \
+		sh scripts/build-release.sh; \
+	fi
 
-dist/clot: $(SRC) scripts/env.sh scripts/build-release.sh LICENSE $(wildcard licenses/*)
+dist/clot: $(SRC) scripts/env.sh scripts/build-release.sh scripts/package.py LICENSE $(wildcard licenses/*)
 	sh scripts/build-release.sh
 
 check:
@@ -47,14 +50,20 @@ test: release check .build/motion
 test-media: .build/render-test .build/inspect .build/play
 	python3 tests/media.py
 
+test-clients: release | .build
+	sh tests/clients.sh
+
 test-live: release .build/fixture .build/inspect .build/play
 	python3 tests/live.py
 
-benchmark: release .build/fixture .build/inspect
+benchmark-idle: release | .build
+	python3 tests/idle.py
+
+benchmark: benchmark-idle .build/fixture .build/inspect
 	python3 tests/benchmark.py
 
-demo: release
-	dist/clot demo --out dist/clot-real-demo.mp4
+demo: release .build/inspect
+	python3 tests/demo.py
 
 film: release
 	sh video/render.sh

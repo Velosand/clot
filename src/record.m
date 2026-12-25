@@ -215,8 +215,9 @@ static CGEventRef Click(CGEventTapProxy proxy, CGEventType type, CGEventRef even
             CGEventTapEnable(_tap, true);
         }
     }
-    _clickSerial =
-        CGEventSourceCounterForEventType(kCGEventSourceStateCombinedSessionState, kCGEventLeftMouseDown);
+    if (_settings.human && !_tap)
+        _clickSerial =
+            CGEventSourceCounterForEventType(kCGEventSourceStateCombinedSessionState, kCGEventLeftMouseDown);
     if (!_studio) {
         _stopButton = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
         _stopButton.button.title = @"◼ Stop clot";
@@ -292,9 +293,10 @@ static CGEventRef Click(CGEventTapProxy proxy, CGEventType type, CGEventRef even
         CGEventRef event = CGEventCreate(NULL);
         CGPoint p = event ? [self normalized:CGEventGetLocation(event)] : CGPointMake(-1, -1);
         if (event) CFRelease(event);
-        uint64_t serial =
-            CGEventSourceCounterForEventType(kCGEventSourceStateCombinedSessionState, kCGEventLeftMouseDown);
-        [self cue:p click:(!_tap && serial != _clickSerial && p.x >= 0)];
+        uint64_t serial = _tap ? _clickSerial
+                               : CGEventSourceCounterForEventType(kCGEventSourceStateCombinedSessionState,
+                                                                  kCGEventLeftMouseDown);
+        [self cue:p click:(serial != _clickSerial && p.x >= 0)];
         _clickSerial = serial;
     }
 }

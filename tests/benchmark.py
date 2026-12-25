@@ -5,7 +5,7 @@ import json
 import statistics
 import tempfile
 import time
-from common import BIN, BUILD, Client, Fixture, checked_take, cli, run, inspect
+from common import BIN, BUILD, Client, Fixture, checked_take, cli, run
 from quality import measure as visual_metrics
 
 root = Path(tempfile.mkdtemp(prefix="bench-", dir=BUILD))
@@ -45,8 +45,7 @@ def measure(c, name, args, window=None):
     time.sleep(max(0, t0+15.2-time.monotonic()))
     result = c.call("stop_recording")
     assert result["recording_id"] == start["recording_id"]
-    info = checked_take(result, expected=900)
-    inspect(result["path"], root/name)
+    info = checked_take(result, expected=900, folder=root/name)
     info["visual_checks"] = visual_metrics(json.loads((root/name/"decode.json").read_text()))
     assert not result.get("warning"), result["warning"]
     info["fresh_fraction"] = result["fresh_output_frames"] / result["frames"]
@@ -79,3 +78,7 @@ print("Measured data in", root / "measurements.json")
 for sample in evidence["runs"]:
     ratio = sample["decode"]["fresh_fraction"]
     assert ratio >= .70, f"{sample['case']} live-source coverage {ratio:.1%} is below the 70% floor"
+latest = root / "latest-measurements.json"
+latest.write_bytes((root/"measurements.json").read_bytes())
+latest.replace(BUILD/"latest-measurements.json")
+print("Verified local copy in .build/latest-measurements.json")

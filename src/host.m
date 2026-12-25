@@ -206,7 +206,7 @@ static void Service(void) {
         Pump(.001);
         for (int i = 0; i < 8; i++) {
             NSEvent *event = [NSApp nextEventMatchingMask:NSEventMaskAny
-                                                untilDate:nil
+                                                untilDate:NSDate.distantPast
                                                    inMode:NSDefaultRunLoopMode
                                                   dequeue:YES];
             if (!event) break;

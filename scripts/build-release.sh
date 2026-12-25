@@ -21,10 +21,9 @@ if otool -L "$stage/clot" | tail -n +2 | grep -Ev '^[[:space:]]+/(usr/lib|System
     exit 1
 fi
 "$stage/clot" --version
-cp LICENSE "$stage/"
-cp -R licenses "$stage/"
 archive=clot-macos-arm64.tar.gz
-(cd "$stage" && COPYFILE_DISABLE=1 tar -czf "$archive" clot LICENSE licenses && shasum -a 256 "$archive" > "$archive.sha256")
+python3 scripts/package.py "$stage/clot" "$stage/$archive"
+(cd "$stage" && shasum -a 256 "$archive" > "$archive.sha256")
 for file in clot "$archive" "$archive.sha256"; do mv -f "$stage/$file" dist/; done
 printf 'dist/clot  %s bytes  ·  arm64  ·  macOS 15.0+\n' "$size"
 (cd dist && shasum -a 256 -c "$archive.sha256" && shasum -a 256 clot)

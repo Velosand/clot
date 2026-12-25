@@ -139,7 +139,7 @@ int main(int argc, const char **argv) {
                 size_t stride = CVPixelBufferGetBytesPerRow(pb), w = CVPixelBufferGetWidth(pb),
                        h = CVPixelBufferGetHeight(pb);
                 int brightest = 0, reds = 0, whites = 0, lit = 0;
-                uint64_t hash = 14695981039346656037ull;
+                uint64_t hash = 14695981039346656037ull, insetHash = hash;
                 for (size_t y = 0; y < h; y += 8)
                     for (size_t x = 0; x < w; x += 8) {
                         const uint8_t *p = base + y * stride + x * 4;
@@ -147,9 +147,13 @@ int main(int argc, const char **argv) {
                         brightest = MAX(brightest, v);
                         if (v > 32) lit++;
                         if (folder) {
-                            hash = (hash ^ ((p[0] >> 4) | ((p[1] >> 4) << 4) | ((p[2] >> 4) << 8))) *
-                                   1099511628211ull;
+                            unsigned value = (p[0] >> 4) | ((p[1] >> 4) << 4) | ((p[2] >> 4) << 8);
+                            // Isolate the film's embedded canvas. The terminal clock,
+                            // outer border, HUD and elapsed-time bar are all outside.
+                            if (x > .425 * w && x < .70 * w && y > .32 * h && y < .69 * h)
+                                insetHash = (insetHash ^ value) * 1099511628211ull;
                             if (x > .16 * w && x < .53 * w && y > .19 * h && y < .80 * h) {
+                                hash = (hash ^ value) * 1099511628211ull;
                                 if (p[2] > 100 && p[2] > p[1] * 1.8 && p[2] > p[0] * 1.6) reds++;
                                 if (p[1] > 135 && abs(p[2] - p[1]) < 35 && abs(p[0] - p[1]) < 35) whites++;
                             }
@@ -159,7 +163,8 @@ int main(int argc, const char **argv) {
                 if (folder)
                     [details addObject:@[
                         @(n), @(t), @(Panel(base, stride, (int)w, (int)h)), @(reds), @(whites), @(lit),
-                        [NSString stringWithFormat:@"%016llx", hash]
+                        [NSString stringWithFormat:@"%016llx", hash],
+                        [NSString stringWithFormat:@"%016llx", insetHash]
                     ]];
                 CVPixelBufferUnlockBaseAddress(pb, kCVPixelBufferLock_ReadOnly);
                 n++;

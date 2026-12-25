@@ -126,7 +126,7 @@ def play(path):
     return report
 
 
-def checked_take(data, expected=None, playback=False):
+def checked_take(data, expected=None, playback=False, folder=None, frames=()):
     path = Path(data["path"])
     assert data["hardware"] and data["backend"] == "ScreenCaptureKit"
     assert data["frames"] == data["fresh_output_frames"] + data["reused_frames"]
@@ -134,7 +134,7 @@ def checked_take(data, expected=None, playback=False):
     assert path.stat().st_mode & 0o777 == 0o600
     if expected is not None:
         assert data["frames"] == expected, data
-    info = inspect(path)
+    info = inspect(path, folder, frames)
     assert info["decoded"] == data["frames"] and info["fps"] == data["fps"], info
     assert (info["width"], info["height"]) == (data["width"], data["height"])
     assert info["tracks"] == 1 and info["codec"] == ("avc1" if data["codec"] == "h264" else "hvc1")
