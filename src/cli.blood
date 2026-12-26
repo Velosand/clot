@@ -19,6 +19,7 @@ priv fn usage() -> str {
       --codec h264       h264 or hevc
       --audio [MODE]     none (default), system (bare --audio), mic or both
       --mic              Shorthand for --audio=mic
+      --blur x,y,w,h     Blur a normalized top-left region, repeat up to 8 times
       --out PATH         New .mp4 file in an existing directory
       --duration SEC     Stop automatically, including fractional seconds
       --no-pointer       Hide the pointer and disable click effects
@@ -46,18 +47,28 @@ priv fn parse(args: Vec<str>) -> str fails { Usage } {
     }
     let body = "{"
     let seen: Vec<str> = []
+    let blur: Vec<Blur> = []
     let i = 1u64
     while i < args.len() {
         let token = args[i]
         let flag = if token.starts_with("--audio=") || token == "--mic" { "--audio" } else { token.clone() }
         let ok = match flag {
             "--display" | "--window" | "--no-pointer" => record,
-            "--duration" | "--fps" | "--theme" | "--res" | "--codec" | "--out" | "--audio" => movie,
+            "--duration" | "--fps" | "--theme" | "--res" | "--codec" | "--out" | "--audio" | "--blur" => movie,
             "--allow-app" | "--allow-window" | "--output-dir" => server,
             "--json" => !server,
             _ => false,
         }
         if !ok { fail Usage { why: "unexpected '$flag' for $cmd" } }
+        if flag == "--blur" {
+            if blur.len() == 8 { fail Usage { why: "at most 8 --blur regions are allowed" } }
+            if i + 1 == args.len() || args[i + 1].starts_with("--") {
+                fail Usage { why: "--blur needs x,y,w,h" }
+            }
+            blur.push(cli_blur(args[i + 1])?)
+            i += 2
+            continue
+        }
         if seen.contains(flag) { fail Usage { why: "duplicate $flag" } }
         if !seen.is_empty() { body.push(",") }
         seen.push(flag.clone())
@@ -108,6 +119,10 @@ priv fn parse(args: Vec<str>) -> str fails { Usage } {
     }
     if seen.contains("--allow-window") && seen.contains("--allow-app") {
         fail Usage { why: "choose either --allow-window or --allow-app" }
+    }
+    if !blur.is_empty() {
+        if !seen.is_empty() { body.push(",") }
+        body.push("\"blur\":${std.json.encode(blur)}")
     }
     body.push("}")
     body

@@ -122,6 +122,68 @@ static void CheckTreatment(Renderer *r, CVPixelBufferRef src) {
     puts("ok • three backdrops, rounded mask, shadow, cursor isolation and click ring");
 }
 
+// Orthogonal high-frequency stripes exercise both Gaussian passes. The red
+// step must turn into a smooth ramp, not a flat replacement or a pixel grid.
+static void CheckBlur(Renderer *plain, CVPixelBufferRef src) {
+    CVPixelBufferLockBaseAddress(src, 0);
+    for (int y = 0; y < 600; y++) {
+        uint32_t *p = (uint32_t *)Pixel(src, 0, y);
+        for (int x = 0; x < 800; x++)
+            p[x] = 0xff000000 | ((x >= 300) << 16) * 255 | ((y & 8) ? 0xff00 : 0) | ((x & 8) ? 255 : 0);
+    }
+    CVPixelBufferUnlockBaseAddress(src, 0);
+    NSDictionary *first = @{@"x" : @.25, @"y" : @.25, @"w" : @.25, @"h" : @.25};
+    NSDictionary *last = @{@"x" : @.625, @"y" : @.5, @"w" : @.125, @"h" : @.25};
+    NSMutableArray *regions = [NSMutableArray arrayWithObject:first];
+    // Six overlapping regions inside the first, plus a disjoint eighth.
+    for (int i = 0; i < 6; i++)
+        [regions addObject:@{@"x" : @(.25 + .02 * i), @"y" : @.25, @"w" : @.125, @"h" : @.125}];
+    [regions addObject:last];
+    Renderer *blur = [[Renderer alloc] initWithBlur:regions];
+    assert(blur && ![[Renderer alloc] initWithBlur:[regions arrayByAddingObject:first]]);
+    CVPixelBufferRef ref = Surface(1024, 768), dst = Surface(1024, 768);
+    Scene c = {.box = CGRectMake(112, 84, 800, 600), .cursor = {-1, -1}, .clickAge = 3};
+    for (int i = 0; i < 4; i++) {
+        c.zoom = (double[]){1, 1.2, 1.46, 1}[i];
+        c.pan = (CGPoint[]){{0, 0}, {.04, .08}, {.23, .17}, {0, 0}}[i];
+        assert([plain paint:c from:src to:ref] && [blur paint:c from:src to:dst]);
+        CVPixelBufferLockBaseAddress(ref, kCVPixelBufferLock_ReadOnly);
+        CVPixelBufferLockBaseAddress(dst, kCVPixelBufferLock_ReadOnly);
+        int a = 0, b = 0, sharp = 0, ramp = 0;
+        for (int y = 0; y < 768; y++) {
+            double v = ((y + .5 - 84) / 600 + c.pan.y) / c.zoom;
+            for (int x = 0; x < 1024; x++) {
+                double u = ((x + .5 - 112) / 800 + c.pan.x) / c.zoom;
+                BOOL left = u >= .25 && u < .5 && v >= .25 && v < .5;
+                BOOL right = u >= .625 && u < .75 && v >= .5 && v < .75;
+                const uint8_t *p = Pixel(dst, x, y), *q = Pixel(ref, x, y);
+                if (!left && !right) {
+                    assert(!memcmp(p, q, 4));
+                    if (p[0] == 255 && p[1] == 0) sharp++;
+                    continue;
+                }
+                a += left;
+                b += right;
+                assert(abs(p[0] - 128) < 5 && abs(p[1] - 128) < 5 && p[3] == 255);
+                if (left && v >= .36 && v < .365) {
+                    int delta = p[2] - Pixel(dst, x - 1, y)[2];
+                    assert(delta >= 0 && delta <= 8);
+                    if (p[2] > 15 && p[2] < 240) ramp++;
+                    if (u < .30) assert(p[2] < 3);
+                    if (u > .45) assert(p[2] > 252);
+                }
+            }
+        }
+        assert(a >= 30000 && b >= 15000 && sharp > 30000 && ramp > 100);
+        CVPixelBufferUnlockBaseAddress(dst, kCVPixelBufferLock_ReadOnly);
+        CVPixelBufferUnlockBaseAddress(ref, kCVPixelBufferLock_ReadOnly);
+    }
+    CVPixelBufferRelease(ref);
+    CVPixelBufferRelease(dst);
+    puts("ok • eight source masks, two-axis blur, smooth ramp and pixel-identical exterior through "
+         "zoom/pan/reset");
+}
+
 static void CheckExclusiveSave(NSString *dir, Renderer *r, CVPixelBufferRef src) {
     @autoreleasepool {
         Settings *s = [Settings new];
@@ -155,6 +217,7 @@ int main(int argc, const char **argv) {
         Preview(dir, r);
         CVPixelBufferRef src = Surface(800, 600);
         CheckTreatment(r, src);
+        CheckBlur(r, src);
         CheckExclusiveSave(dir, r, src);
         for (int i = 0; i < 5; i++) {
             @autoreleasepool {

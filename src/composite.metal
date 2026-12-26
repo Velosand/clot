@@ -7,7 +7,7 @@ struct Params {
     float4 box;       // origin + size
     float4 camera;    // zoom, normalized pan x/y, theme
     float4 pointer;   // normalized x/y, click age, logical pixel size
-    float4 click;     // normalized click x/y
+    float4 click;     // normalized click x/y, blur region count
 };
 
 float roundedBox(float2 p, float2 halfExtent, float radius) {
@@ -41,9 +41,40 @@ float3 backdrop(float2 uv, int theme) {
     return c+float3(.45,.021,.065)*(1-smoothstep(0.0,.76,length(uv-float2(.08,1.14))));
 }
 
+constexpr sampler linearSampler(coord::normalized, address::clamp_to_edge, filter::linear);
+
+// Average a 4x4 source footprint with four bilinear reads before decimation.
+// Both blur passes operate on the whole window, independent of the camera.
+kernel void reduce4(texture2d<float, access::sample> src [[texture(0)]],
+                    texture2d<float, access::write> dst [[texture(1)]],
+                    uint2 gid [[thread_position_in_grid]]) {
+    float2 size=float2(dst.get_width(),dst.get_height());
+    float2 uv=(float2(gid)+.5)/size, d=.25/size;
+    float2 e=float2(d.x,-d.y);
+    dst.write(.25*(src.sample(linearSampler,uv-d)+src.sample(linearSampler,uv+d)
+                  +src.sample(linearSampler,uv-e)+src.sample(linearSampler,uv+e)),gid);
+}
+
+// Separable 25-tap Gaussian (sigma 4). Pair adjacent taps in the sampler.
+kernel void gaussian(texture2d<float, access::sample> src [[texture(0)]],
+                     texture2d<float, access::write> dst [[texture(1)]],
+                     constant float2 &step [[buffer(0)]], uint2 gid [[thread_position_in_grid]]) {
+    constexpr float2 taps[]={{1.476580,.18500332},{3.445530,.13601227},{5.414899,.07817687},
+                             {7.384912,.03512782},{9.355775,.01233833},{11.327668,.00338721}};
+    float2 uv=(float2(gid)+.5)/float2(dst.get_width(),dst.get_height());
+    float4 color=.09990836*src.sample(linearSampler,uv);
+    for (int i=0;i<6;i++) {
+        float2 d=step*taps[i].x;
+        color+=taps[i].y*(src.sample(linearSampler,uv-d)+src.sample(linearSampler,uv+d));
+    }
+    dst.write(color,gid);
+}
+
 kernel void composite(texture2d<float, access::sample> src [[texture(0)]],
                       texture2d<float, access::write> dst [[texture(1)]],
-                      constant Params &u [[buffer(0)]], uint2 gid [[thread_position_in_grid]]) {
+                      texture2d<float, access::sample> soft [[texture(2)]],
+                      constant Params &u [[buffer(0)]], constant float4 *rects [[buffer(1)]],
+                      uint2 gid [[thread_position_in_grid]]) {
     float2 p=float2(gid)+.5, size=float2(dst.get_width(),dst.get_height());
     float2 b=u.box.zw, q=p-u.box.xy;
     float s=u.pointer.w;
@@ -53,11 +84,17 @@ kernel void composite(texture2d<float, access::sample> src [[texture(0)]],
     float shadow=max(0.0f,roundedBox(q-b*.5-float2(0,20*s),b*.5,radius));
     col*=1-.54*exp(-shadow*shadow/(2*32*32*s*s));
     if (d<1) {
-        constexpr sampler linearSampler(coord::normalized, address::clamp_to_edge, filter::linear);
         float zoom=u.camera.x;
         float2 pan=u.camera.yz;
         float2 uv=(q/b+pan)/zoom;
-        float4 v=src.sample(linearSampler,uv);
+        // Inverse framing maps this fragment back to the original window.
+        // Select the source there, before adding the pointer or click effects.
+        bool blur=false;
+        for (int i=0;i<int(u.click.z);i++) {
+            float4 r=rects[i];
+            blur=blur || (all(uv>=r.xy) && all(uv<r.zw));
+        }
+        float4 v=blur ? soft.sample(linearSampler,uv) : src.sample(linearSampler,uv);
         float3 color=v.rgb+(1-v.a)*col;
         float age=u.pointer.z;
         if (age>=0 && age<.53) {

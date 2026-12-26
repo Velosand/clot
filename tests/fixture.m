@@ -24,13 +24,32 @@ int main(int argc, const char **argv) {
         w.contentView = v;
         v.wantsLayer = YES;
         [v advance:0];
-        [w orderBack:nil];
+        // A completely covered window can be throttled by WindowServer.
+        // Leave only a tiny corner on screen, without activating the app.
+        // The benchmark verifies the full animated window in the decoded MP4.
+        BOOL benchmark = argc == 2 && !strcmp(argv[1], "--benchmark");
+        if (benchmark) {
+            NSScreen *screen = NSScreen.screens.firstObject;
+            for (NSScreen *s in NSScreen.screens)
+                if (NSMaxX(s.frame) > NSMaxX(screen.frame) ||
+                    (NSMaxX(s.frame) == NSMaxX(screen.frame) && NSMinY(s.frame) < NSMinY(screen.frame)))
+                    screen = s;
+            w.hasShadow = NO;
+            [w setFrameOrigin:NSMakePoint(NSMaxX(screen.frame) - 4, NSMinY(screen.frame) - DemoH + 4)];
+            for (NSScreen *s in NSScreen.screens) {
+                NSRect overlap = NSIntersectionRect(s.frame, w.frame);
+                if (NSWidth(overlap) > 4 || NSHeight(overlap) > 4) return 4;
+            }
+            [w orderFrontRegardless];
+        } else {
+            [w orderBack:nil];
+        }
         [w display];
         [CATransaction flush];
         // An optional low-level signal belongs to this window's process.
         // Leave the system volume and device settings alone.
         AVAudioPlayer *player = nil;
-        if (argc == 2) {
+        if (argc == 2 && !benchmark) {
             player = [[AVAudioPlayer alloc] initWithContentsOfURL:[NSURL fileURLWithPath:@(argv[1])]
                                                             error:NULL];
             player.numberOfLoops = -1;

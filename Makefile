@@ -4,7 +4,7 @@ OBJC := -Os -fobjc-arc -Wall -Wextra -Wno-unused-parameter -Wno-c23-extensions -
 MEDIA := -framework Foundation -framework AVFoundation -framework AppKit -framework CoreGraphics -framework CoreMedia -framework CoreVideo -framework VideoToolbox -framework ImageIO -framework QuartzCore
 NATIVE := $(MEDIA) -framework ApplicationServices -framework Metal -framework ScreenCaptureKit
 SRC := $(wildcard src/*.blood src/*.m src/*.h src/*.metal)
-.PHONY: all bootstrap release check test test-media test-live test-audio test-mic benchmark-audio test-clients test-soundtrack benchmark-idle benchmark demo film verify
+.PHONY: all bootstrap release check test test-media test-live test-audio test-mic benchmark-audio benchmark-cpu test-clients test-soundtrack benchmark-idle benchmark demo film verify
 
 all: release
 
@@ -12,7 +12,7 @@ bootstrap:
 	sh scripts/bootstrap.sh
 
 release: dist/clot
-	@if ! test -s dist/clot-macos-arm64.tar.gz || ! test -s dist/clot-macos-arm64.tar.gz.sha256; then \
+	@if ! test -s dist/SHA256SUMS || ! test -s dist/clot-macos-arm64.tar.gz || ! test -s dist/clot-macos-arm64.tar.gz.sha256; then \
 		sh scripts/build-release.sh; \
 	fi
 
@@ -66,7 +66,12 @@ test-live: release .build/fixture .build/inspect .build/play
 test-audio test-mic: release .build/fixture .build/inspect .build/play
 	python3 tests/audio.py $(if $(filter test-mic,$@),--microphone)
 
-benchmark-audio: release .build/fixture .build/inspect
+.build/usage.dylib: tests/usage.c | .build
+	$(CC) -std=c17 -Wall -Wextra -Werror -dynamiclib $< -o $@
+
+benchmark-audio: benchmark-cpu
+
+benchmark-cpu: release .build/fixture .build/inspect .build/usage.dylib
 	python3 tests/benchmark_audio.py
 
 benchmark-idle: release | .build

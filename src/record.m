@@ -275,8 +275,8 @@ static CGEventRef Click(CGEventTapProxy proxy, CGEventType type, CGEventRef even
         [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep
                                                      reason:@"Recording video"];
     PrepareApp();
-    _renderer = [Renderer new];
-    if (!_renderer) _failure = @"Could not start Metal.";
+    _renderer = [[Renderer alloc] initWithBlur:settings.blur];
+    if (!_renderer) _failure = @"Could not initialize Metal or the requested blur regions.";
     if (!_failure) _movie = [[Movie alloc] initWithSettings:settings];
     if (!_failure) _failure = _movie.failure ?: [self openStream];
     if (_failure) {

@@ -56,3 +56,23 @@ if measured["sha256"] == evidence.sha(BIN):
     if failed["sha256"] == measured["sha256"]:
         reject(lambda: evidence.film_stats(failed, BIN))
 print("ok • capture receipts, measured runs, missing data and low freshness rejected")
+
+# Recompute the published CPU and RSS statistics from cumulative counters.
+usage = read("cpu-rss")
+summary = evidence.usage_summary(usage)
+assert set(summary) == {"none", "system"}
+for key in ("median_cpu_pct", "peak_cpu_pct", "median_kib", "peak_kib"):
+    broken = deepcopy(usage)
+    broken["runs"][0][key] += 1
+    reject(lambda: evidence.usage_summary(broken))
+for key, value in (("fresh", 100), ("audio", "mic")):
+    broken = deepcopy(usage)
+    broken["runs"][0][key] = value
+    reject(lambda: evidence.usage_summary(broken))
+broken = deepcopy(usage)
+broken["runs"][0]["samples"][2][0] = 0
+reject(lambda: evidence.usage_summary(broken))
+broken = deepcopy(usage)
+broken["runs"][1]["decode"]["captured_frames"]["mic"] = 1
+reject(lambda: evidence.usage_summary(broken))
+print("ok • paired recorder CPU/RSS samples, coverage, timing and audio separation")

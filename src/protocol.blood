@@ -19,16 +19,21 @@ priv fn tools() -> str {
     let point = "\"x\":$coordinate,\"y\":$coordinate"
     let xy = ",\"required\":[\"x\",\"y\"]"
     let wid = "\"window_id\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":4294967295}"
-    let opts = """
-    "duration":{"type":"number","minimum":0.1,"maximum":600},
-    "fps":{"type":"integer","minimum":1,"maximum":60},
-    "res":{"type":"string","enum":["1080p","4k"]},
-    "theme":{"type":"string","enum":["blood","minimal","macos"]},
-    "audio":{"type":"string","enum":["none","system","mic","both"],"default":"none","description":"Optional app/system sound or default microphone. Mic and both require existing macOS Microphone permission."},
-    "codec":{"type":"string","enum":["h264","hevc"]},
-    "out":{"type":"string","description":"An unused .mp4 filename inside the server output directory."}
-    """
-    let fields = opts.replace("\n", "")
+    // Build one JSON line directly, without a runtime replacement pass.
+    let fields = "\"duration\":{\"type\":\"number\",\"minimum\":0.1,\"maximum\":600},"
+    fields.push("\"fps\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":60},")
+    fields.push("\"res\":{\"type\":\"string\",\"enum\":[\"1080p\",\"4k\"]},")
+    fields.push("\"theme\":{\"type\":\"string\",\"enum\":[\"blood\",\"minimal\",\"macos\"]},")
+    fields.push("\"audio\":{\"type\":\"string\",\"enum\":[\"none\",\"system\",\"mic\",\"both\"],\"default\":\"none\",\"description\":\"Optional app/system sound or default microphone. Mic and both require existing macOS Microphone permission.\"},")
+    let origin = "{\"type\":\"number\",\"minimum\":0,\"exclusiveMaximum\":1}"
+    let extent = "{\"type\":\"number\",\"exclusiveMinimum\":0,\"maximum\":1}"
+    let rect = "\"x\":$origin,\"y\":$origin,\"w\":$extent,\"h\":$extent"
+    fields.push("\"blur\":{\"type\":\"array\",\"maxItems\":8,")
+    fields.push("\"description\":\"Fixed regions from the window's top left. x+w and y+h must not exceed 1.\",")
+    fields.push("\"items\":{\"type\":\"object\",\"additionalProperties\":false,")
+    fields.push("\"required\":[\"x\",\"y\",\"w\",\"h\"],\"properties\":{$rect}}},")
+    fields.push("\"codec\":{\"type\":\"string\",\"enum\":[\"h264\",\"hevc\"]},")
+    fields.push("\"out\":{\"type\":\"string\",\"description\":\"An unused .mp4 filename inside the server output directory.\"}")
     let pick = "\"pick\":{\"type\":\"boolean\",\"description\":\"Ask the local user to select a window.\"}"
     let a = tool("list_windows",
         "List locally approved windows. Without a startup scope use pick=true to open the native chooser. Selection never falls back to display capture.",
@@ -81,7 +86,7 @@ priv fn dispatch(req: std.json.Cursor, id: str, method: str) -> str needs { Nati
                 "2024-11-05" | "2025-03-26" | "2025-06-18" | "2025-11-25" => client.clone(),
                 _ => "2025-11-25",
             }
-            "{\"protocolVersion\":\"$version\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"clot\",\"version\":\"0.2.0\"}}"
+            "{\"protocolVersion\":\"$version\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"clot\",\"version\":\"0.3.0\"}}"
         },
         "ping" => "{}",
         "tools/list" => tools(),
@@ -90,6 +95,10 @@ priv fn dispatch(req: std.json.Cursor, id: str, method: str) -> str needs { Nati
             let op = p.field("name")?.as_str()?
             if !known(op) { return reject(id, -32602, "Unknown tool") }
             let args = if p.get_field("arguments")? is .Some(value) { raw_json(value) } else { "{}" }
+            if op == "start_recording" || op == "record_demo" {
+                let why = blur_error(args)
+                if !why.is_empty() { return tool_reply(id, "{\"error\":${std.json.encode(why)}}") }
+            }
             let n = Native.execute(op, args, id)
             if n == 0 && op == "record_demo" { return "" }
             return tool_reply(id, receive(n))

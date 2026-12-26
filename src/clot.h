@@ -59,6 +59,7 @@ CGRect Bounds(uint32_t wid, pid_t pid);
 @property BOOL hevc, human, demo, display, agent;
 @property double duration;
 @property (nonatomic, copy) NSString *path;
+@property (nonatomic, copy) NSArray<NSDictionary *> *blur;
 @property (nonatomic, strong) SCWindow *window;
 @property (nonatomic, strong) SCDisplay *screen;
 @end
@@ -78,6 +79,7 @@ typedef struct {
     Theme theme;
 } Scene;
 @interface Renderer : NSObject
+- (instancetype)initWithBlur:(NSArray<NSDictionary *> *)regions;
 - (BOOL)paint:(Scene)scene from:(CVPixelBufferRef)source to:(CVPixelBufferRef)output;
 @end
 

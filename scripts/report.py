@@ -1,6 +1,6 @@
 """Refresh release tables from recorded evidence, or check them with --check."""
 from argparse import ArgumentParser
-from evidence import film_stats, sha, validate_demo, validated_runs
+from evidence import film_stats, sha, usage_summary, validate_demo, validated_runs
 import json
 from pathlib import Path
 import re
@@ -144,12 +144,46 @@ with zero stalls and zero invalid video timestamps.
 [Live decode and playback](benchmarks/audio.json) · [RSS samples](benchmarks/audio-rss.json)
 
 SHA-256 of `dist/clot` is `{digest}`."""
+    notes = ROOT / "BENCHMARKS.md"
+    update(notes, sub(notes.read_text(), "audio", details), check)
+
+
+def usage_report(binary, check):
+    data = load("cpu-rss")
+    size, digest = binary.stat().st_size, sha(binary)
+    assert 0 < size < 400_000 and data["binary_bytes"] == size and data["sha256"] == digest
+    results = usage_summary(data)
+
+    def cells(row):
+        return (f"{row['median_cpu_pct']:.2f}% | {row['peak_cpu_pct']:.2f}% | "
+                f"{row['median_kib']/1024:.2f} MiB | {row['peak_kib']/1024:.2f} MiB")
+
+    summary = f"""The v0.3.0 arm64 executable is **{size:,} bytes** after stripping and ad hoc
+signing ({size - load('audio')['binary_bytes']:+,} bytes versus v0.2.0). On an {data['chip']} running macOS {data['os']},
+three six-second 1080p60 H.264 captures per mode gave these results with blur off.
+
+| Recorder | Median CPU | Peak CPU | Median RSS | Peak RSS |
+| --- | ---: | ---: | ---: | ---: |
+| Video only | {cells(results['none'])} |
+| System audio | {cells(results['system'])} |
+
+100% CPU means one logical core. Medians are the median of three run
+medians. Peaks are the highest individual samples across the three runs.
+CPU is averaged over each roughly 125 ms interval."""
+    lines = [summary, "", "### Individual runs in capture order", "",
+             "| Run | Audio | Median CPU | Peak CPU | Median RSS | Peak RSS | Fresh frames | Late frames |",
+             "| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for i, row in enumerate(data["runs"], 1):
+        lines.append(f"| {i} | {row['audio']} | {cells(row)} | {row['fresh']}/360 | {row['late']} |")
+    lines += ["", "All 2,160 video frames decoded with zero black frames or invalid timestamps.",
+              "[Raw CPU, RSS and decode results](benchmarks/cpu-rss.json)", "",
+              f"SHA-256 of `dist/clot` is `{digest}`."]
     readme, notes = ROOT / "README.md", ROOT / "BENCHMARKS.md"
-    intro = sub(readme.read_text(), "audio", summary)
+    intro = sub(readme.read_text(), "usage", summary)
     intro, n = re.subn(r"(?<=Binary )[0-9.]+(?= KB)|(?<=binary-)[0-9.]+(?=%20KB)", f"{size/1000:.3f}", intro)
     assert n == 2
     update(readme, intro, check)
-    update(notes, sub(notes.read_text(), "audio", details), check)
+    update(notes, sub(notes.read_text(), "usage", "\n".join(lines)), check)
 
 
 def main():
@@ -159,8 +193,11 @@ def main():
     binary, archive = DIST / "clot", DIST / "clot-macos-arm64.tar.gz"
     size, packed = binary.stat().st_size, archive.stat().st_size
     digest = sha(binary)
-    if digest != load("measurements")["sha256"]:
+    if digest == load("audio")["sha256"]:
         audio_report(binary, args.check)
+        return
+    if digest != load("measurements")["sha256"]:
+        usage_report(binary, args.check)
         return
     # The original launch film and its archived receipts use v0.1.0.
     assert 0 < size < 400_000

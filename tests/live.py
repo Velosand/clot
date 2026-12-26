@@ -15,9 +15,15 @@ assert doctor["unlocked"] and doctor["screen_recording"] and doctor["hardware_h2
 checks = {}
 
 
-def verify(label, data, frames=None, playback=False, motion=False):
-    folder = root / Path(data["path"]).stem if motion else None
-    info = checked_take(data, expected=frames, playback=playback, folder=folder)
+def verify(label, data, frames=None, playback=False, motion=False, masked=None):
+    folder = root / Path(data["path"]).stem if motion or masked is not None else None
+    info = checked_take(data, expected=frames, playback=playback, folder=folder, label_edges=masked is not None)
+    if masked is not None:
+        # First decoded frame, before click zoom. Always keep the center label sharp.
+        edges = info["label_edges"]
+        assert set(edges) == {"Forma", "Geometry", "Kinetic study"}
+        for name, peak in edges.items():
+            assert (0 < peak < 50 if name in masked else peak > 150), (label, edges)
     if motion:
         info["opening"] = opening(json.loads((folder/"decode.json").read_text()))
     private = {"path", "requested_path", "window_id", "recording_id"}
@@ -26,9 +32,13 @@ def verify(label, data, frames=None, playback=False, motion=False):
     print(f"ok • {label} • {data['frames']} frames, {data['clicks']} clicks", flush=True)
 
 
-demo = cli("demo", "--duration", "1.8", "--out", root / "cli-demo.mp4")
+# Keep the panel edge and center artwork visible for the motion checks.
+blur = [dict(x=.10, y=0, w=.12, h=.09), dict(x=.70, y=.12, w=.27, h=.10)]
+both = {"Forma", "Geometry"}
+demo = cli("demo", "--blur", ".10,0,.12,.09", "--duration", "1.8",
+           "--blur", ".70,.12,.27,.10", "--out", root / "cli-demo.mp4")
 assert demo["clicks"] == 1 and demo["input"] == "demo"
-verify("CLI built-in window", demo, 108, True, motion=True)
+verify("CLI built-in window with two blur regions", demo, 108, True, motion=True, masked=both)
 
 with Fixture() as window:
     # Filter inside this process. No personal inventory is printed or retained.
@@ -42,9 +52,9 @@ with Fixture() as window:
     title = f"clot test {window.p.pid}"
     assert rows[0]["title"] == title, "fixture title missing"
     by_name = cli("record", "--window", title, "--duration", "0.75", "--theme", "minimal",
-                  "--fps", "24", "--no-pointer", "--out", root / "by-title.mp4")
+                  "--fps", "24", "--blur", "0,0,.25,1", "--no-pointer", "--out", root / "by-title.mp4")
     assert by_name["window_id"] == window.wid and by_name["pointer_frames"] == 0
-    verify("CLI exact title, static source", by_name, 18)
+    verify("CLI exact title, static source", by_name, 18, masked={"Forma"})
     by_id = cli("record", "--window", window.wid, "--duration", "1", "--theme", "macos",
                 "--res", "4k", "--codec", "hevc", "--out", root / "4k.mp4")
     assert by_id["width"] == 3840 and by_id["input"] in ("event_tap", "mouse_counter")
@@ -71,7 +81,7 @@ with Fixture() as window:
         approved = c.call("list_windows")["windows"]
         assert len(approved) == 1 and approved[0]["window_id"] == window.wid
         c.call("start_recording", {"window_id": 4294967295}, fail=True)
-        args = dict(window_id=window.wid, out="external.mp4")
+        args = dict(window_id=window.wid, blur=blur, out="external.mp4")
         start = c.call("start_recording", args)
         assert start["window_id"] == window.wid and not Path(start["path"]).exists()
         c.call("start_recording", {"demo": True}, fail=True)
@@ -93,10 +103,10 @@ with Fixture() as window:
         assert data["recording_id"] == start["recording_id"] and data["clicks"] == 1
         assert data["input"] == "cues" and data["pointer_frames"] > 85 and "trace" not in data
         assert c.call("stop_recording") == data
-        verify("MCP start, move, click, window move, stop and retry", data, playback=True, motion=True)
-        uncued = c.call("record_demo", dict(window_id=window.wid, duration=.65, out="hidden.mp4"))
+        verify("MCP start, move, click, window move, stop and retry", data, playback=True, motion=True, masked=both)
+        uncued = c.call("record_demo", dict(window_id=window.wid, blur=blur, duration=.65, out="hidden.mp4"))
         assert uncued["clicks"] == uncued["pointer_frames"] == 0
-        verify("MCP un-cued external window", uncued, 39)
+        verify("MCP un-cued external window", uncued, 39, masked=both)
         c.call("start_recording", dict(window_id=window.wid, duration=.5, out="auto.mp4"))
         # A partial next line must not freeze the capture clock or deadline.
         c.p.stdin.write(b'{"jsonrpc":"2.0","id":123,')
@@ -121,7 +131,7 @@ with Fixture() as window:
         assert message["id"] == deferred
         data = c.unpack(message)
         assert data["clicks"] == 1
-        verify("MCP one-shot and concurrent ping", data, 96, True)
+        verify("MCP one-shot and concurrent ping", data, 96, True, masked=set())
         job = "ab"
         c.p.stdin.write(br'{"jsonrpc":"2.0","id":"a\u0062","method":"tools/call","params":{"name":"record_demo","arguments":{"duration":30,"out":"cancel.mp4"}}}'+b"\n")
         c.rpc("ping")

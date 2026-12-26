@@ -40,10 +40,10 @@ def check_signal(path, folder, mixed=False):
                 assert level(left) > 10 and level(right) < level(left) / 3, (ch, freq)
 
 
-def verify(take, mode, frames=None, playback=False):
+def verify(take, mode, frames=None, playback=False, folder=None):
     assert "warning" not in take and take["hardware"] and take["backend"] == "ScreenCaptureKit", take
     assert take.get("audio", "none") == mode
-    info = inspect(take["path"])
+    info = inspect(take["path"], folder=folder)
     assert info["codec"] == "avc1" and info["decoded"] == take["frames"] and info["first_pts"] == 0
     assert not frames or info["decoded"] == frames, info
     for step in ("min_step_s", "max_step_s") if info["decoded"] > 1 else ():

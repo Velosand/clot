@@ -6,6 +6,72 @@ an Apple M5 Pro with 48 GiB of unified memory. The toolchain was Blood 0.0.19
 (#54f5e63e), Apple clang 21.0.0 and the macOS 26.5 SDK. No macOS 15 runtime,
 Intel machine or fresh user account was tested.
 
+## v0.3.0 recorder CPU and memory
+
+<!-- usage:start -->
+The v0.3.0 arm64 executable is **384,864 bytes** after stripping and ad hoc
+signing (+16,592 bytes versus v0.2.0). On an Apple M5 Pro running macOS 26.5.2,
+three six-second 1080p60 H.264 captures per mode gave these results with blur off.
+
+| Recorder | Median CPU | Peak CPU | Median RSS | Peak RSS |
+| --- | ---: | ---: | ---: | ---: |
+| Video only | 13.85% | 26.11% | 56.06 MiB | 56.75 MiB |
+| System audio | 17.70% | 25.86% | 61.10 MiB | 61.86 MiB |
+
+100% CPU means one logical core. Medians are the median of three run
+medians. Peaks are the highest individual samples across the three runs.
+CPU is averaged over each roughly 125 ms interval.
+
+### Individual runs in capture order
+
+| Run | Audio | Median CPU | Peak CPU | Median RSS | Peak RSS | Fresh frames | Late frames |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | none | 13.93% | 20.20% | 56.06 MiB | 56.70 MiB | 355/360 | 0 |
+| 2 | system | 14.54% | 22.04% | 61.10 MiB | 61.66 MiB | 355/360 | 0 |
+| 3 | system | 17.70% | 22.23% | 61.04 MiB | 61.70 MiB | 355/360 | 0 |
+| 4 | none | 13.36% | 26.11% | 56.24 MiB | 56.75 MiB | 355/360 | 0 |
+| 5 | none | 13.85% | 21.78% | 55.83 MiB | 56.34 MiB | 354/360 | 0 |
+| 6 | system | 18.35% | 25.86% | 61.23 MiB | 61.86 MiB | 355/360 | 0 |
+
+All 2,160 video frames decoded with zero black frames or invalid timestamps.
+[Raw CPU, RSS and decode results](benchmarks/cpu-rss.json)
+
+SHA-256 of `dist/clot` is `c800bcc8c9ace4c9218d0c9e6fad82aee3aa5b5a3d56694c1ab63324391b1195`.
+<!-- usage:end -->
+
+### Method
+
+Each run recorded six seconds of a separate, animated AppKit window at
+1920 × 1080, 60 fps, with hardware H.264. The same driver sent pointer
+positions and two clicks to a fresh `clot mcp` process. Blur was off.
+The fixture was quiet. System audio runs received ScreenCaptureKit PCM
+and encoded a stereo 48 kHz AAC track. No run opened the microphone.
+
+An initial series with the test window fully covered missed the original
+70% fresh-frame threshold, despite decoding all 360 frames per run. In a
+diagnostic repeat, one take used just 63 fresh images. For the published
+series, the test app left a 4 × 4 point corner on screen without taking
+focus. ScreenCaptureKit still captured the full 1120 × 670 point window.
+The decoder checked for the animated artwork and the first click zoom
+in each file. Every run had to pass the same freshness threshold.
+
+The [driver](tests/benchmark_audio.py) takes 48 paired readings of the
+recorder PID at 125 ms intervals, starting just after the first frame and
+ending before finalization. The [test-only sampler](tests/usage.c) reads
+resident bytes and cumulative user plus system CPU time in one
+`proc_pid_rusage` call. It converts Mach ticks to nanoseconds using the
+host timebase. For each of the 47 intervals, CPU is 100 × the change in
+CPU time divided by the actual elapsed monotonic time. One fully occupied
+logical core is 100%. A short spike within an interval can exceed the
+reported peak. RSS includes shared mappings. The driver, fixture,
+WindowServer and system-wide GPU allocations are outside these figures.
+
+Run `make benchmark-cpu` on an unlocked Mac with Screen Recording access.
+The verified result goes to `.build/latest-cpu-rss.json`. Each raw row
+contains elapsed nanoseconds, cumulative recorder CPU nanoseconds since
+the first sample, and RSS in KiB. Use `python3 scripts/report.py --check`
+against the matching release to verify the two published tables.
+
 ## v0.2.0 audio
 
 <!-- audio:start -->
@@ -46,7 +112,7 @@ at normal speed. Mic checks used the default input and temporary files.
 The offline mixer test used full-scale 48 kHz stereo and 44.1 kHz mono
 signals with known timing, duplicates and gaps.
 
-To reproduce, use `make test-audio` and `make benchmark-audio`. Run
+On the v0.2.0 tag, use `make test-audio` and `make benchmark-audio`. Run
 `make test-mic` to include microphone checks. These write measurements to
 `.build/latest-audio.json` and `.build/latest-audio-rss.json`. Use
 `clot record --window 612 --audio=system` for a CLI take or pass

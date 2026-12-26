@@ -7,7 +7,7 @@ A native screen studio for humans and coding agents.</p>
 
 <p align="center">
   <img alt="macOS 15+ Apple Silicon" src="https://img.shields.io/badge/macOS-15%2B%20Apple%20Silicon-26282d?style=flat-square&amp;labelColor=18191b">
-  <img alt="Binary 368.272 KB" src="https://img.shields.io/badge/binary-368.272%20KB-26282d?style=flat-square&amp;labelColor=18191b">
+  <img alt="Binary 384.864 KB" src="https://img.shields.io/badge/binary-384.864%20KB-26282d?style=flat-square&amp;labelColor=18191b">
   <img alt="60 FPS VideoToolbox" src="https://img.shields.io/badge/60%20FPS-VideoToolbox-26282d?style=flat-square&amp;labelColor=18191b">
   <img alt="CLI + MCP" src="https://img.shields.io/badge/CLI-%2B%20MCP-26282d?style=flat-square&amp;labelColor=18191b">
   <img alt="Blood + ObjC" src="https://img.shields.io/badge/Blood-%2B%20ObjC-26282d?style=flat-square&amp;labelColor=18191b">
@@ -16,8 +16,9 @@ A native screen studio for humans and coding agents.</p>
 
 ## Quickstart
 
-[clot v0.2.0](https://github.com/isthisben/clot/releases/tag/v0.2.0) adds
-[system audio and microphone capture](#record-sound). Recordings are silent by default.
+[clot v0.3.0](https://github.com/isthisben/clot/releases/tag/v0.3.0) adds
+[fixed blur regions](#blur-part-of-a-window) that follow click zooms.
+[Audio](#record-sound) stays off by default.
 
 Install the latest release on an Apple Silicon Mac running macOS 15 or later.
 
@@ -77,11 +78,32 @@ through the same capture pipeline. The scripted clicks stay inside the demo.
 | `--theme blood` | Crimson gradient, `minimal` solid gray, or `macos` violet and peach. |
 | `--codec h264` | Hardware H.264 by default. `hevc` requires hardware HEVC. |
 | `--audio MODE` | `none` (default), `system`, `mic` or `both`. A bare `--audio` means `system`. |
+| `--blur x,y,w,h` | Blur a fixed part of the window. Repeat for up to eight regions. |
 | `--mic` | Shorthand for `--audio=mic`. |
 | `--duration 7.5` | Stop after the nearest whole frame. Omit for an open-ended human take. |
 | `--out PATH` | New `.mp4` in an existing folder. Existing files are never replaced. |
 | `--no-pointer` | Hide the pointer and turn off click zooms and rings. |
 | `--json` | Print machine-readable results, including source rate, encoder rate, bytes and timings. |
+
+### Blur part of a window
+
+Blur the left quarter of the window, or cover two separate areas in the demo.
+
+```sh
+clot record --window "Safari" --blur 0,0,0.25,1 --out walkthrough.mp4
+clot demo --blur 0.10,0,0.12,0.09 --blur 0.70,0.12,0.27,0.10 --out preview.mp4
+```
+
+Use fractions of the entire source, including the title bar. `x,y` mark the
+top-left corner and `w,h` give the width and height. All four values are in
+`0..1`. Both dimensions must be positive, and the rectangle must fit inside
+the source. With `--display`, use the whole main display as the source.
+
+Metal blurs the source before the camera zooms or pans. The blur stays on
+the same window area, so text that scrolls out of it becomes visible.
+The cursor and click rings are drawn on top. Check the recording before
+sharing it. For secrets, hide the content at the source. Blur can leave
+large shapes and text recognizable.
 
 ### Record sound
 
@@ -181,7 +203,15 @@ Coordinates run from `(0,0)` at its top left to `(1,1)` at its bottom right.
 Include browser chrome in the window bounds. A viewport-only point needs
 the viewport offset before normalization.
 
-Both recording tools accept `fps`, `res`, `theme`, `codec`, `duration`, `out` and
+Both `start_recording` and `record_demo` accept an optional `blur` array
+with up to eight rectangles in the same coordinates as `move_cursor` and
+`click_cue`. For example, to blur a sidebar during a timed take, pass
+
+```json
+{"window_id":612,"duration":8,"blur":[{"x":0.0,"y":0.0,"w":0.25,"h":1.0}]}
+```
+
+Both tools also accept `fps`, `res`, `theme`, `codec`, `duration`, `out` and
 optional `audio` (`none`, `system`, `mic`, `both`). For example, call
 `start_recording` with `{"window_id":612,"audio":"both"}` or `record_demo`
 with `{"duration":4,"audio":"mic"}`. Omitting `audio` keeps the take silent.
@@ -227,18 +257,20 @@ with silence and drains to the last video frame before the file is closed.
 
 ## Benchmarks
 
-<!-- audio:start -->
-The stripped, ad hoc signed arm64 executable is **368,272 bytes**
-(+18,032 bytes versus v0.1.0). On an Apple M5 Pro running macOS 26.5.2,
-three six-second 1080p60 runs per mode gave these recorder RSS values.
+<!-- usage:start -->
+The v0.3.0 arm64 executable is **384,864 bytes** after stripping and ad hoc
+signing (+16,592 bytes versus v0.2.0). On an Apple M5 Pro running macOS 26.5.2,
+three six-second 1080p60 H.264 captures per mode gave these results with blur off.
 
-| Audio | Median RSS | Sampled peak |
-| --- | ---: | ---: |
-| Off (default) | 56.44 MiB | 57.08 MiB |
-| System, stereo AAC | 61.79 MiB | 62.52 MiB |
+| Recorder | Median CPU | Peak CPU | Median RSS | Peak RSS |
+| --- | ---: | ---: | ---: | ---: |
+| Video only | 13.85% | 26.11% | 56.06 MiB | 56.75 MiB |
+| System audio | 17.70% | 25.86% | 61.10 MiB | 61.86 MiB |
 
-System audio added **5.35 MiB** at the median.
-<!-- audio:end -->
+100% CPU means one logical core. Medians are the median of three run
+medians. Peaks are the highest individual samples across the three runs.
+CPU is averaged over each roughly 125 ms interval.
+<!-- usage:end -->
 
 [Method, raw data and comparison](BENCHMARKS.md) · [Launch film source](video/)
 
@@ -256,17 +288,19 @@ make test
 make test-media
 make test-live
 make test-audio
-make benchmark-audio
+make benchmark-cpu
 make benchmark
 ```
 
 `make test` runs Blood tests, native motion checks, malformed stdio requests
-and an offline installer test. The media suite uses generated surfaces. The
-live suite records only test-owned windows and needs an unlocked session
+and an offline installer test. The media suite uses generated surfaces
+to check both blur directions and compare every pixel outside the regions
+through a zoom, pan and reset. The live suite records only test-owned windows and needs an unlocked session
 with Screen Recording access. `make test-audio` also plays a quiet stereo
 test signal from a test window. `make test-mic` includes those checks and
 two short microphone takes, which it discards after decoding. The paired
-RSS benchmark uses a quiet app and never opens the mic.
+CPU and RSS benchmark (`make benchmark-cpu`, also available as
+`make benchmark-audio`) uses a quiet app and never opens the mic.
 With both clients installed, `make test-clients`
 also checks Codex registration and a Claude Code connection in disposable
 profiles. `make test-soundtrack` checks a replacement audio track in a
@@ -274,8 +308,8 @@ five-second trailer render. Use [the film instructions](video/README.md)
 to render and verify the full launch film.
 
 `scripts/build-release.sh` produces `dist/clot`, `dist/clot-macos-arm64.tar.gz`
-and its `.sha256` file. macOS 15.0 is the deployment target. The build is
-ad hoc signed. Developer ID signing, notarization and Gatekeeper behavior on
+plus the installer’s `.sha256` file and `dist/SHA256SUMS`. The ad hoc
+signed build targets macOS 15.0. Developer ID signing, notarization and Gatekeeper behavior on
 a clean Mac are separate distribution checks.
 
 ## License

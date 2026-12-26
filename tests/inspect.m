@@ -94,6 +94,17 @@ static int Panel(const uint8_t *base, size_t stride, int w, int h) {
     return -1;
 }
 
+// Strongest two-pixel horizontal transition in a monochrome demo label.
+static int Edge(const uint8_t *base, size_t stride, int x0, int y0, int x1, int y1) {
+    int peak = 0;
+    for (int y = y0; y < y1; y++)
+        for (int x = x0; x + 2 < x1; x++) {
+            const uint8_t *p = base + y * stride + x * 4;
+            peak = MAX(peak, abs(p[1] - p[9]));
+        }
+    return peak;
+}
+
 int main(int argc, const char **argv) {
     @autoreleasepool {
         if (argc < 2) return 2;
@@ -121,6 +132,7 @@ int main(int argc, const char **argv) {
         double maxDelta = 0, minDelta = 100, last = -1, first = 0;
         double fps = round(track.nominalFrameRate);
         NSMutableArray *details = [NSMutableArray array];
+        NSDictionary *edges = nil;
         CMSampleBufferRef s;
         while ((s = [out copyNextSampleBuffer])) {
             @autoreleasepool {
@@ -139,6 +151,12 @@ int main(int argc, const char **argv) {
                 const uint8_t *base = CVPixelBufferGetBaseAddress(pb);
                 size_t stride = CVPixelBufferGetBytesPerRow(pb), w = CVPixelBufferGetWidth(pb),
                        h = CVPixelBufferGetHeight(pb);
+                if (!n && argc > 4 && !strcmp(argv[4], "--label-edges") && w == 1920 && h == 1080)
+                    edges = @{
+                        @"Forma" : @(Edge(base, stride, 350, 93, 515, 149)),
+                        @"Geometry" : @(Edge(base, stride, 1292, 200, 1486, 260)),
+                        @"Kinetic study" : @(Edge(base, stride, 855, 100, 1010, 145))
+                    };
                 int brightest = 0, reds = 0, whites = 0, lit = 0;
                 uint64_t hash = 14695981039346656037ull, insetHash = hash;
                 for (size_t y = 0; y < h; y += 8)
@@ -172,12 +190,12 @@ int main(int argc, const char **argv) {
                 CFRelease(s);
             }
         }
-        if (folder)
-            [[NSJSONSerialization dataWithJSONObject:details options:0 error:NULL]
-                writeToFile:[folder stringByAppendingPathComponent:@"decode.json"]
-                 atomically:YES];
+        if (folder && ![[NSJSONSerialization dataWithJSONObject:details options:0 error:NULL]
+                           writeToFile:[folder stringByAppendingPathComponent:@"decode.json"]
+                            atomically:YES])
+            return 5;
         NSDictionary *audio = Sound(a, [a tracksWithMediaType:AVMediaTypeAudio].firstObject);
-        NSDictionary *report = @{
+        NSMutableDictionary *report = [@{
             @"codec" : Codec(track),
             @"width" : @(track.naturalSize.width),
             @"height" : @(track.naturalSize.height),
@@ -196,7 +214,8 @@ int main(int argc, const char **argv) {
             @"reader_complete" : @(r.status == AVAssetReaderStatusCompleted),
             @"playable" : @(a.playable),
             @"tracks" : @(a.tracks.count)
-        };
+        } mutableCopy];
+        if (edges) report[@"label_edges"] = edges;
         puts([[[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:report
                                                                              options:0
                                                                                error:NULL]

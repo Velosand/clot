@@ -54,6 +54,7 @@ class Client:
         r = self.rpc("initialize", dict(protocolVersion="2025-11-25", capabilities={},
                                          clientInfo=dict(name="clot-test", version="1")))
         assert r["result"]["protocolVersion"] == "2025-11-25"
+        assert r["result"]["serverInfo"] == dict(name="clot", version="0.3.0")
         self.send(dict(jsonrpc="2.0", method="notifications/initialized"))
 
     @staticmethod
@@ -111,11 +112,14 @@ class Fixture:
         self.p.stdout.close()
 
 
-def inspect(path, folder=None, frames=()):
+def inspect(path, folder=None, frames=(), *, label_edges=False):
     args = [BUILD / "inspect", path]
     if folder is not None:
         Path(folder).mkdir(exist_ok=True, parents=True)
         args.extend([folder, ",".join(map(str, frames))])
+    if label_edges:
+        assert folder is not None
+        args.append("--label-edges")
     data = json.loads(run(*args, timeout=120).stdout)
     assert data["reader_complete"] and data["playable"] and data["decoded"] > 0
     assert data["bad_pts"] == data["black"] == 0
@@ -128,7 +132,7 @@ def play(path):
     return report
 
 
-def checked_take(data, expected=None, playback=False, folder=None, frames=()):
+def checked_take(data, expected=None, playback=False, folder=None, frames=(), *, label_edges=False):
     path = Path(data["path"])
     assert data["hardware"] and data["backend"] == "ScreenCaptureKit"
     assert data["frames"] == data["fresh_output_frames"] + data["reused_frames"]
@@ -136,7 +140,7 @@ def checked_take(data, expected=None, playback=False, folder=None, frames=()):
     assert path.stat().st_mode & 0o777 == 0o600
     if expected is not None:
         assert data["frames"] == expected, data
-    info = inspect(path, folder, frames)
+    info = inspect(path, folder, frames, label_edges=label_edges)
     assert info["decoded"] == data["frames"] and info["fps"] == data["fps"], info
     assert (info["width"], info["height"]) == (data["width"], data["height"])
     assert info["tracks"] == 1 and info["codec"] == ("avc1" if data["codec"] == "h264" else "hvc1")

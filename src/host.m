@@ -164,10 +164,10 @@ static NSDictionary *Start(NSDictionary *args, BOOL server, BOOL oneShot) {
     if (active || pendingID) return Problem(@"A recording is already active.");
     if (server &&
         !Keys(args, oneShot
-                        ? @[ @"window_id", @"fps", @"res", @"theme", @"duration", @"codec", @"audio", @"out" ]
+                        ? @[ @"window_id", @"fps", @"res", @"theme", @"duration", @"codec", @"audio", @"blur", @"out" ]
                         : @[
                               @"demo", @"window_id", @"fps", @"res", @"theme", @"duration", @"codec",
-                              @"audio", @"out"
+                              @"audio", @"blur", @"out"
                           ]))
         return Problem(@"Unexpected recording option.");
     Settings *s = [Settings new];
@@ -188,6 +188,7 @@ static NSDictionary *Start(NSDictionary *args, BOOL server, BOOL oneShot) {
     NSUInteger audio = [AudioModes() indexOfObject:args[@"audio"] ?: @"none"];
     if (audio == NSNotFound) return Problem(@"Audio must be none, system, mic or both.");
     s.audio = (AudioMode)audio;
+    s.blur = args[@"blur"];
     s.width = [res isEqual:@"4k"] ? 3840 : 1920;
     s.height = s.width * 9 / 16;
     s.fps = fps.intValue;

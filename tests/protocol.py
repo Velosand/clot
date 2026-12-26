@@ -4,8 +4,9 @@ import json
 import tempfile
 from common import BIN, BUILD, Client, run
 
-assert run(BIN, "--version").stdout == b"clot 0.2.0\n"
-assert b"clot record" in run(BIN, "--help").stdout
+assert run(BIN, "--version").stdout == b"clot 0.3.0\n"
+help_text = run(BIN, "--help").stdout
+assert b"clot record" in help_text and b"--blur x,y,w,h" in help_text
 for args in (["bad"], ["demo", "--audio="], ["demo", "--audio=invalid"], ["mcp", "--audio"],
              ["demo", "--mic", "--audio=none"], ["doctor", "--mic"], ["windows", "--display"], ["record", "--window"], ["record", "--fps", "1.5"],
              ["demo", "--fps", "1000"], ["record", "--duration", "nan"], ["record", "--duration", "0"],
@@ -18,6 +19,19 @@ with tempfile.TemporaryDirectory(dir=BUILD) as folder:
     root = Path(folder)
     keep = root / "existing.mp4"
     keep.write_bytes(b"untouched")
+    # Even a regression in the validator must not open the window picker.
+    for command in ("record", "demo"):
+        prefix = [BIN, command, "--out", keep, "--json"]
+        for bad in ([], ["0,1,1"], ["0,0,1,"], ["0,0,nan,1"], ["0,0,0,1"], ["0,0,1.1,1"],
+                    ["0.9,0,0.2,1"], ["0,0.75,1,0.26"], ["0,0,1,1", "--blur", "0,0,-1,1"]):
+            result = run(*prefix, "--blur", *bad, check=False)
+            assert result.returncode == 2 and b"--blur" in result.stderr, (bad, result)
+        for count in (8, 9):
+            result = run(*prefix, *(["--blur", "0,0,.25,1"] * count), check=False)
+            if count == 8:
+                assert result.returncode == 1 and "already exists" in json.loads(result.stdout)["error"]
+            else:
+                assert result.returncode == 2 and b"8 --blur" in result.stderr
     for option, value in [("--out", keep), ("--out", root / "invalid.mov"),
                           ("--codec", "vp9"), ("--res", "8k"), ("--theme", "bubbles")]:
         result = run(BIN, "demo", option, value, "--json", check=False)
@@ -30,13 +44,32 @@ with tempfile.TemporaryDirectory(dir=BUILD) as folder:
         for t in tools:
             assert t["inputSchema"]["additionalProperties"] is False
             if t["name"] in ("start_recording", "record_demo"):
-                audio = t["inputSchema"]["properties"]["audio"]
+                props = t["inputSchema"]["properties"]
+                blur = props["blur"]
+                assert blur["type"] == "array" and blur["maxItems"] == 8
+                item = blur["items"]
+                assert item["additionalProperties"] is False and item["required"] == ["x", "y", "w", "h"]
+                assert all(item["properties"][k]["exclusiveMinimum"] == 0 for k in ("w", "h"))
+                region = dict(x=0, y=0, w=.25, h=1)
+                args = dict(out=keep.name)
+                if t["name"] == "start_recording":
+                    args["demo"] = True
+                for bad in (None, {}, [False], [region]*9, [dict(region, x=True)], [dict(region, y=-.1)],
+                            [dict(region, x=.8)], [dict(region, w="0.5")], [dict(region, h=0)],
+                            [dict(region, z=2)], [region, dict(x=0, y=0, w=.1)]):
+                    error = c.call(t["name"], dict(args, blur=bad), fail=True)["error"]
+                    assert "blur" in error.lower(), (bad, error)
+                for valid in ([], [region], [region]*8):
+                    assert "already exists" in c.call(t["name"], dict(args, blur=valid), fail=True)["error"]
+                audio = props["audio"]
                 assert audio["enum"] == ["none", "system", "mic", "both"] and audio["default"] == "none"
                 for bad in (None, 1, True, "bad", [], {}):
                     args = {"audio": bad}
                     if t["name"] == "start_recording":
                         args["demo"] = True
                     assert "Audio" in c.call(t["name"], args, fail=True)["error"]
+            else:
+                assert "blur" not in t["inputSchema"]["properties"]
         assert c.call("list_windows")["windows"] == []
         assert c.call("stop_recording", fail=True)["error"]
         c.call("click_cue", dict(x=0.1, y=0.2), fail=True)

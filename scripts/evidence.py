@@ -94,3 +94,50 @@ def film_stats(data, binary):
                 recording_mib=median(r["median_kib"] for r in external)/1024,
                 latency_ms=median(r["take"]["mean_submit_to_mux_ms"] for r in external),
                 encode_fps=median(r["take"]["encode_fps"] for r in external))
+
+
+def usage_stats(samples):
+    """Samples are elapsed wall ns, elapsed recorder CPU ns, resident KiB."""
+    require(len(samples) == 48 and samples[0][:2] == [0, 0], "Expected 48 paired samples starting at zero.")
+    rss = [kib for _, _, kib in samples]
+    require(min(rss) > 0, "Invalid resident size.")
+    cpu = []
+    for i, ((t0, c0, _), (t1, c1, _)) in enumerate(zip(samples, samples[1:]), 1):
+        require(t1 > t0 and c1 >= c0 and abs(t1 - i * 125_000_000) < 50_000_000,
+                "Invalid process counters or missed sample deadline.")
+        cpu.append(100 * (c1 - c0) / (t1 - t0))
+    require(median(cpu) > 0, "Missing CPU activity.")
+    return dict(median_cpu_pct=median(cpu), peak_cpu_pct=max(cpu), median_kib=median(rss), peak_kib=max(rss))
+
+
+def usage_summary(data):
+    require(data["sample_columns"] == ["elapsed_ns", "recorder_cpu_ns", "rss_kib"], "Unexpected sample units.")
+    runs = data["runs"]
+    require([r["audio"] for r in runs] == ["none", "system", "system", "none", "none", "system"],
+            "Expected three interleaved pairs of recorder runs.")
+    for row in runs:
+        stats = usage_stats(row["samples"])
+        require(all(row[k] == v for k, v in stats.items()), "CPU or RSS does not match the raw samples.")
+        d = row["decode"]
+        require((d["width"], d["height"], d["fps"], d["codec"]) == (1920, 1080, 60, "avc1")
+                and d["decoded"] == 360 and d["video_duration_s"] == 6 and d["reader_complete"]
+                and d["playable"] and not d["black"] and not d["bad_pts"] and 252 < row["fresh"] <= 360,
+                "Incomplete 1080p60 decode or insufficient live source frames.")
+        v = d["opening"]
+        require(row["clicks"] == 2 and row["driver_updates"] > 0 and 1150 < v["initial_x"] < 1330
+                and 900 < v["zoom_x"] < v["initial_x"] - 110 and v["red_probes"] > 90
+                and v["distinct_artwork_hashes"] >= 12, "Missing animation or click zoom in decoded capture.")
+        if row["audio"] == "system":
+            a = d["audio"]
+            require(d["tracks"] == 2 and (a["codec"], a["rate_hz"], a["channels"]) == ("aac ", 48000, 2)
+                    and abs(a["end_s"] - 6) < .025 and d["captured_frames"]["system"] > .85 * 288000
+                    and d["captured_frames"]["mic"] == 0, "Invalid system audio evidence.")
+        else:
+            require(d["tracks"] == 1 and not d["audio"], "Expected video only.")
+    summary = {}
+    for mode in ("none", "system"):
+        rows = [r for r in runs if r["audio"] == mode]
+        summary[mode] = {key: aggregate(r[key] for r in rows) for key, aggregate in
+                         (("median_cpu_pct", median), ("peak_cpu_pct", max),
+                          ("median_kib", median), ("peak_kib", max))}
+    return summary
