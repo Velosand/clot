@@ -150,9 +150,12 @@ SHA-256 of `dist/clot` is `{digest}`."""
 
 def usage_report(binary, check):
     data = load("cpu-rss")
+    repeat = load("cpu-rss-repeat")
     size, digest = binary.stat().st_size, sha(binary)
     assert 0 < size < 400_000 and data["binary_bytes"] == size and data["sha256"] == digest
+    assert all(data[k] == repeat[k] for k in ("sha256", "binary_bytes", "chip", "os"))
     results = usage_summary(data)
+    rerun = usage_summary(repeat)
 
     def cells(row):
         return (f"{row['median_cpu_pct']:.2f}% | {row['peak_cpu_pct']:.2f}% | "
@@ -177,7 +180,20 @@ CPU is averaged over each roughly 125 ms interval."""
         lines.append(f"| {i} | {row['audio']} | {cells(row)} | {row['fresh']}/360 | {row['late']} |")
     lines += ["", "All 2,160 video frames decoded with zero black frames or invalid timestamps.",
               "[Raw CPU, RSS and decode results](benchmarks/cpu-rss.json)", "",
-              f"SHA-256 of `dist/clot` is `{digest}`."]
+              f"SHA-256 of `dist/clot` is `{digest}`.", "",
+              "### Clean rebuild check", "",
+              "A clean rebuild produced a byte-identical executable and archive.",
+              "Repeating the six captures with a separate decode folder per take gave",
+              "higher CPU medians in both modes. The README reports the first validated",
+              "series above. These repeat measurements are separate.", "",
+              "| Recorder | Median CPU | Peak CPU | Median RSS | Peak RSS |",
+              "| --- | ---: | ---: | ---: | ---: |",
+              f"| Video only | {cells(rerun['none'])} |",
+              f"| System audio | {cells(rerun['system'])} |", "",
+              "All 2,160 repeat frames decoded with valid timestamps.",
+              f"The recorder ran more than one frame interval late on "
+              f"{sum(r['late'] for r in repeat['runs'])} of 2,160 ticks.",
+              "[Raw repeat measurements](benchmarks/cpu-rss-repeat.json)"]
     readme, notes = ROOT / "README.md", ROOT / "BENCHMARKS.md"
     intro = sub(readme.read_text(), "usage", summary)
     intro, n = re.subn(r"(?<=Binary )[0-9.]+(?= KB)|(?<=binary-)[0-9.]+(?=%20KB)", f"{size/1000:.3f}", intro)

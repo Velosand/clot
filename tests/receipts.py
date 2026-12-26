@@ -61,6 +61,9 @@ print("ok • capture receipts, measured runs, missing data and low freshness re
 usage = read("cpu-rss")
 summary = evidence.usage_summary(usage)
 assert set(summary) == {"none", "system"}
+repeat = read("cpu-rss-repeat")
+assert usage["sha256"] == repeat["sha256"] and usage["runs"] != repeat["runs"]
+evidence.usage_summary(repeat)
 for key in ("median_cpu_pct", "peak_cpu_pct", "median_kib", "peak_kib"):
     broken = deepcopy(usage)
     broken["runs"][0][key] += 1

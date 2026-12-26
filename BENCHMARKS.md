@@ -37,6 +37,22 @@ All 2,160 video frames decoded with zero black frames or invalid timestamps.
 [Raw CPU, RSS and decode results](benchmarks/cpu-rss.json)
 
 SHA-256 of `dist/clot` is `c800bcc8c9ace4c9218d0c9e6fad82aee3aa5b5a3d56694c1ab63324391b1195`.
+
+### Clean rebuild check
+
+A clean rebuild produced a byte-identical executable and archive.
+Repeating the six captures with a separate decode folder per take gave
+higher CPU medians in both modes. The README reports the first validated
+series above. These repeat measurements are separate.
+
+| Recorder | Median CPU | Peak CPU | Median RSS | Peak RSS |
+| --- | ---: | ---: | ---: | ---: |
+| Video only | 17.11% | 26.96% | 56.16 MiB | 56.78 MiB |
+| System audio | 21.18% | 28.17% | 61.25 MiB | 62.17 MiB |
+
+All 2,160 repeat frames decoded with valid timestamps.
+The recorder ran more than one frame interval late on 1 of 2,160 ticks.
+[Raw repeat measurements](benchmarks/cpu-rss-repeat.json)
 <!-- usage:end -->
 
 ### Method
@@ -70,7 +86,7 @@ Run `make benchmark-cpu` on an unlocked Mac with Screen Recording access.
 The verified result goes to `.build/latest-cpu-rss.json`. Each raw row
 contains elapsed nanoseconds, cumulative recorder CPU nanoseconds since
 the first sample, and RSS in KiB. Use `python3 scripts/report.py --check`
-against the matching release to verify the two published tables.
+against the matching release to verify the published tables.
 
 ## v0.2.0 audio
 

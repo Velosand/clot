@@ -272,7 +272,7 @@ medians. Peaks are the highest individual samples across the three runs.
 CPU is averaged over each roughly 125 ms interval.
 <!-- usage:end -->
 
-[Method, raw data and comparison](BENCHMARKS.md) · [Launch film source](video/)
+[Method, raw data and repeat measurements](BENCHMARKS.md) · [Launch film source](video/)
 
 ## Build and test
 
@@ -295,7 +295,8 @@ make benchmark
 `make test` runs Blood tests, native motion checks, malformed stdio requests
 and an offline installer test. The media suite uses generated surfaces
 to check both blur directions and compare every pixel outside the regions
-through a zoom, pan and reset. The live suite records only test-owned windows and needs an unlocked session
+through a zoom, pan and reset. The live suite checks masked and sharp text
+in decoded recordings of test-owned windows. It needs an unlocked session
 with Screen Recording access. `make test-audio` also plays a quiet stereo
 test signal from a test window. `make test-mic` includes those checks and
 two short microphone takes, which it discards after decoding. The paired
