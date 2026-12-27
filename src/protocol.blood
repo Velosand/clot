@@ -24,7 +24,7 @@ priv fn tools() -> str {
     fields.push("\"fps\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":60},")
     fields.push("\"res\":{\"type\":\"string\",\"enum\":[\"1080p\",\"4k\"]},")
     fields.push("\"theme\":{\"type\":\"string\",\"enum\":[\"blood\",\"minimal\",\"macos\"]},")
-    fields.push("\"audio\":{\"type\":\"string\",\"enum\":[\"none\",\"system\",\"mic\",\"both\"],\"default\":\"none\",\"description\":\"Optional app/system sound or default microphone. Mic and both require existing macOS Microphone permission.\"},")
+    fields.push("\"audio\":{\"type\":\"string\",\"enum\":[\"none\",\"system\",\"mic\",\"both\"],\"default\":\"none\",\"description\":\"Optional app/system sound or default microphone. On macOS, mic and both require existing Microphone permission.\"},")
     let origin = "{\"type\":\"number\",\"minimum\":0,\"exclusiveMaximum\":1}"
     let extent = "{\"type\":\"number\",\"exclusiveMinimum\":0,\"maximum\":1}"
     let rect = "\"x\":$origin,\"y\":$origin,\"w\":$extent,\"h\":$extent"
@@ -35,14 +35,22 @@ priv fn tools() -> str {
     fields.push("\"codec\":{\"type\":\"string\",\"enum\":[\"h264\",\"hevc\"]},")
     fields.push("\"out\":{\"type\":\"string\",\"description\":\"An unused .mp4 filename inside the server output directory.\"}")
     let pick = "\"pick\":{\"type\":\"boolean\",\"description\":\"Ask the local user to select a window.\"}"
+    // The built-in demo app exists only on macOS, so Linux does not offer it.
+    let linux = std.os.target() is .Linux
+    let source = if linux { wid.clone() } else { "$wid,\"demo\":{\"type\":\"boolean\",\"const\":true}" }
+    let need = ",\"required\":[\"window_id\"]"
     let a = tool("list_windows",
         "List locally approved windows. Without a startup scope use pick=true to open the native chooser. Selection never falls back to display capture.",
         Schema { properties: pick, extra: "" })
     let b = tool("start_recording",
-        "Record an approved window until stop_recording or timeout (default 120s). Use demo=true for the built-in app. External pointers are hidden until cued.",
+        if linux {
+            "Record an approved window until stop_recording or timeout (default 120s). Pointers are hidden until cued."
+        } else {
+            "Record an approved window until stop_recording or timeout (default 120s). Use demo=true for the built-in app. External pointers are hidden until cued."
+        },
         Schema {
-            properties: "$wid,\"demo\":{\"type\":\"boolean\",\"const\":true},$fields",
-            extra: ",\"oneOf\":[{\"required\":[\"window_id\"]},{\"required\":[\"demo\"]}]"
+            properties: "$source,$fields",
+            extra: if linux { need.clone() } else { ",\"oneOf\":[{\"required\":[\"window_id\"]},{\"required\":[\"demo\"]}]" }
         })
     let c = tool("move_cursor",
         "Move the recorded pointer only. Coordinates are normalized to the whole selected window, from its top left. Does not send system input.",
@@ -54,8 +62,12 @@ priv fn tools() -> str {
         "Finalize the MP4 and return its path, size, source and encoder measurements. A retry returns the last result.",
         Schema { properties: "", extra: "" })
     let f = tool("record_demo",
-        "Record a timed take, default 10s. Omit window_id for a real scripted interaction inside clot's own AppKit window. Supply an approved ID for an external take with no synthetic pointer.",
-        Schema { properties: "$wid,$fields", extra: "" })
+        if linux {
+            "Record a timed take of an approved window, default 10s, with no synthetic pointer. The reply comes when the take ends."
+        } else {
+            "Record a timed take, default 10s. Omit window_id for a real scripted interaction inside clot's own AppKit window. Supply an approved ID for an external take with no synthetic pointer."
+        },
+        Schema { properties: "$wid,$fields", extra: if linux { need } else { "" } })
     "{\"tools\":[$a,$b,$c,$d,$e,$f]}"
 }
 
@@ -119,7 +131,10 @@ priv fn rpc(line: str) -> str needs { Native } {
     let .Some(token) = (req.get_field("id") ?? .None) else {
         if method == "notifications/cancelled" {
             let p = req.field("params") ?? req
-            if (p.get_field("requestId") ?? .None) is .Some(job) { Native.cancel(raw_json(job)) }
+            if (p.get_field("requestId") ?? .None) is .Some(job) {
+                let kind = job.kind() ?? .Null
+                if kind is .Number || kind is .Str { Native.cancel(raw_json(job)) }
+            }
         }
         return ""
     }
@@ -139,6 +154,8 @@ test "MCP catalog is one valid JSON line with the six dispatchable tools" {
         assert encoded.contains("\"name\":\"$name\"")
     }
     assert catalog.raw()?.len() > 0
+    let demo = encoded.contains("\"demo\"") || encoded.contains("AppKit")
+    assert demo != (std.os.target() is .Linux)
     assert !known("shell")
 }
 
