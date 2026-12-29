@@ -24,10 +24,39 @@ On Windows x64, [build and run clot from source](windows/README.md).
 [fixed blur regions](#blur-part-of-a-window) that follow click zooms.
 [Audio](#record-sound) stays off by default.
 
-Install the latest release on an Apple Silicon Mac running macOS 15 or later.
+On an Apple Silicon Mac running macOS 15 or later, choose one install method.
+
+**Homebrew**
+
+```sh
+brew install isthisben/tap/clot
+```
+
+Homebrew installs the version pinned in the [tap](https://github.com/isthisben/homebrew-tap).
+Use `brew upgrade clot` to update or `brew uninstall clot` to remove it.
+
+**Shell installer**
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/isthisben/clot/main/install.sh | sh && export PATH="$HOME/.local/bin:$PATH"
+```
+
+The script downloads the latest release, checks the archive checksum and
+the executable’s signature, then installs `clot` in `~/.local/bin`. Keep that
+directory on your `PATH` for future sessions.
+
+With either method, run `clot --version` to check the installation without
+recording permissions. If you have both copies, `type -a clot` shows which
+runs first. Homebrew leaves the shell installer’s copy alone.
+
+The v0.3.0 binary is ad hoc signed. If Gatekeeper blocks it, stop and compare
+`shasum -a 256 "$(command -v clot)"` with the **`clot`** entry in
+[SHA256SUMS for the installed version](https://github.com/isthisben/clot/releases).
+Do not run a mismatched binary. A match does not imply Apple notarization.
+
+**Record a window**
+
+```sh
 clot doctor
 clot record
 ```
@@ -35,15 +64,7 @@ clot record
 Choose a window and walk through your demo. Each click eases the camera in
 and back out. Press **Ctrl-C** or click **Stop clot** in the menu bar to save
 the MP4 in the current directory. The clock shows minutes, seconds and frames.
-
-The installer checks the archive checksum and the executable’s signature,
-then installs `clot` in `~/.local/bin`. Keep that directory on your `PATH`
-for future sessions. No Electron, FFmpeg or Blood installation is required.
-
-If Gatekeeper blocks the ad hoc signed binary, run `shasum -a 256 ~/.local/bin/clot`
-and compare the result with the **`clot`** entry in the
-[latest release’s SHA256SUMS](https://github.com/isthisben/clot/releases/latest/download/SHA256SUMS).
-If the hashes differ, do not run the binary.
+No Electron, FFmpeg or Blood installation is required.
 
 ## Linux (Wayland)
 
