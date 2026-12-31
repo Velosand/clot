@@ -13,7 +13,7 @@ test ! -e "$CLOT_INSTALL_DIR/clot"
 CLOT_SHA256=$(cut -d' ' -f1 "$CLOT_ARCHIVE.sha256")
 sh install.sh >/dev/null
 cmp dist/clot "$CLOT_INSTALL_DIR/clot"
-test "$("$CLOT_INSTALL_DIR/clot" --version)" = "clot 0.3.0"
+test "$("$CLOT_INSTALL_DIR/clot" --version)" = "clot 0.3.1"
 mkdir "$tmp/links"
 ln -s "$tmp/untouched" "$tmp/links/clot"
 if CLOT_INSTALL_DIR="$tmp/links" sh install.sh >/dev/null 2>&1; then echo 'Replaced a symlink' >&2; exit 1; fi
@@ -40,7 +40,7 @@ export PATH="$tmp/transport:$PATH" RELEASE="$CLOT_ARCHIVE"
 unset CLOT_ARCHIVE CLOT_SHA256 CLOT_VERSION
 EXPECTED_ROUTE=latest/download sh install.sh >/dev/null
 cmp dist/clot "$CLOT_INSTALL_DIR/clot"
-CLOT_VERSION=v0.3.0 EXPECTED_ROUTE=download/v0.3.0 sh install.sh >/dev/null
+CLOT_VERSION=v0.3.1 EXPECTED_ROUTE=download/v0.3.1 sh install.sh >/dev/null
 cmp dist/clot "$CLOT_INSTALL_DIR/clot"
 if CLOT_VERSION=../bad sh install.sh >/dev/null 2>&1; then echo 'Accepted a path as a tag' >&2; exit 1; fi
 printf '%s\n' 'ok • reproducible package, local install, checksum and symlink refusal, simulated latest and tagged downloads'

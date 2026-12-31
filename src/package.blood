@@ -1,6 +1,6 @@
 Package {
     name: "clot"
-    version: "0.3.0"
+    version: "0.3.1"
     entry: "clot.main"
     caps: [.Env, .Stdio]
     ffi: Ffi {

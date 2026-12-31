@@ -98,7 +98,7 @@ priv fn dispatch(req: std.json.Cursor, id: str, method: str) -> str needs { Nati
                 "2024-11-05" | "2025-03-26" | "2025-06-18" | "2025-11-25" => client.clone(),
                 _ => "2025-11-25",
             }
-            "{\"protocolVersion\":\"$version\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"clot\",\"version\":\"0.3.0\"}}"
+            "{\"protocolVersion\":\"$version\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"clot\",\"version\":\"0.3.1\"}}"
         },
         "ping" => "{}",
         "tools/list" => tools(),
