@@ -7,7 +7,7 @@ A native screen studio for humans and coding agents.</p>
 
 <p align="center">
   <img alt="macOS 15+ Apple Silicon" src="https://img.shields.io/badge/macOS-15%2B%20Apple%20Silicon-26282d?style=flat-square&amp;labelColor=18191b">
-  <img alt="Binary 384.864 KB" src="https://img.shields.io/badge/binary-384.864%20KB-26282d?style=flat-square&amp;labelColor=18191b">
+  <img alt="Binary 385.408 KB" src="https://img.shields.io/badge/binary-385.408%20KB-26282d?style=flat-square&amp;labelColor=18191b">
   <img alt="60 FPS VideoToolbox" src="https://img.shields.io/badge/60%20FPS-VideoToolbox-26282d?style=flat-square&amp;labelColor=18191b">
   <img alt="CLI + MCP" src="https://img.shields.io/badge/CLI-%2B%20MCP-26282d?style=flat-square&amp;labelColor=18191b">
   <img alt="Blood + ObjC" src="https://img.shields.io/badge/Blood-%2B%20ObjC-26282d?style=flat-square&amp;labelColor=18191b">
@@ -18,13 +18,13 @@ A native screen studio for humans and coding agents.</p>
 
 ## Quickstart
 
-On Windows x64, [build and run clot from source](windows/README.md).
+[clot v0.3.1](https://github.com/isthisben/clot/releases/tag/v0.3.1) keeps
+the Mac display awake during capture and can [save a shorter take](#saving-a-recording)
+when disk space runs low. [Audio](#record-sound) stays off by default.
 
-[clot v0.3.0](https://github.com/isthisben/clot/releases/tag/v0.3.0) adds
-[fixed blur regions](#blur-part-of-a-window) that follow click zooms.
-[Audio](#record-sound) stays off by default.
-
-On an Apple Silicon Mac running macOS 15 or later, choose one install method.
+On Windows x64, see the [Windows guide](windows/README.md).
+The Mac build requires Apple Silicon and macOS 15 or later. Intel Macs
+aren't supported. Choose one install method below.
 
 **Homebrew**
 
@@ -49,7 +49,7 @@ With either method, run `clot --version` to check the installation without
 recording permissions. If you have both copies, `type -a clot` shows which
 runs first. Homebrew leaves the shell installer’s copy alone.
 
-The v0.3.0 binary is ad hoc signed. If Gatekeeper blocks it, stop and compare
+The v0.3.1 Mac binary is ad hoc signed. If Gatekeeper blocks it, stop and compare
 `shasum -a 256 "$(command -v clot)"` with the **`clot`** entry in
 [SHA256SUMS for the installed version](https://github.com/isthisben/clot/releases).
 Do not run a mismatched binary. A match does not imply Apple notarization.
@@ -149,7 +149,7 @@ through the same capture pipeline. The scripted clicks stay inside the demo.
 
 | Option | Behavior |
 | --- | --- |
-| `--window NAME_OR_ID` | Select a window ID, app, bundle ID or title. Ambiguous names require an ID. |
+| `--window NAME_OR_ID` | Select an ID, app, bundle ID or title. On Mac, digits match an ID first, then an exact name or title. Ambiguous names require an ID. |
 | `--display` | Record the entire main display, including other visible apps. Only the CLI offers this. |
 | `--fps 60` | Output rate from 1 to 60. Defaults to 60. |
 | `--res 1080p` | 1920 × 1080 by default. `4k` selects 3840 × 2160. |
@@ -214,13 +214,22 @@ Input Monitoring enables a listen-only click observer. Without it, clot polls
 the left-button counter. Accessibility is reported for diagnosis and is
 optional. The recorder never asks for keyboard input or changes privacy settings.
 
-**Scope.** A human take samples the system pointer only over the chosen window
+**Scope.** On macOS, window capture excludes separate sheets, popovers and
+child windows. Floating windows above the normal window layer don't appear
+in `clot windows`. A human take samples the system pointer only over the chosen window
 or display. An overlapping window hides the pointer from the recording. The
 stream excludes the system cursor, so a second pointer cannot appear behind
 the smoothed one. A closed or unavailable source ends capture and returns a
 warning with the playable portion when possible. Recordings stay local and default to silent video. There is no upload step or background service.
 
-**Saving.** If another process claims the filename mid-take, clot keeps
+### Saving a recording
+
+On macOS, closing the terminal or losing an SSH session normally sends
+`SIGHUP`. Like Ctrl-C, it tells `clot record` and `clot demo` to finish the
+MP4. A process started with `nohup` keeps ignoring that signal. A force
+quit or power loss can still leave an unusable file.
+
+If another process claims the filename mid-take, clot keeps
 both files. Use the recovery path printed at the end. MCP and JSON results
 return the actual `path` alongside `recovered: true` and `requested_path`.
 If the destination becomes read-only, the verified movie can remain in its
@@ -345,14 +354,14 @@ with silence and drains to the last video frame before the file is closed.
 ## Benchmarks
 
 <!-- usage:start -->
-The v0.3.0 arm64 executable is **384,864 bytes** after stripping and ad hoc
-signing (+16,592 bytes versus v0.2.0). On an Apple M5 Pro running macOS 26.5.2,
+The v0.3.1 arm64 executable is **385,408 bytes** after stripping and ad hoc
+signing (+544 bytes versus [v0.3.0](https://github.com/isthisben/clot/blob/v0.3.0/BENCHMARKS.md)). On an Apple M5 Pro running macOS 26.5.2,
 three six-second 1080p60 H.264 captures per mode gave these results with blur off.
 
 | Recorder | Median CPU | Peak CPU | Median RSS | Peak RSS |
 | --- | ---: | ---: | ---: | ---: |
-| Video only | 13.85% | 26.11% | 56.06 MiB | 56.75 MiB |
-| System audio | 17.70% | 25.86% | 61.10 MiB | 61.86 MiB |
+| Video only | 17.54% | 25.31% | 56.52 MiB | 57.08 MiB |
+| System audio | 18.18% | 26.26% | 61.75 MiB | 62.47 MiB |
 
 100% CPU means one logical core. Medians are the median of three run
 medians. Peaks are the highest individual samples across the three runs.
@@ -385,8 +394,8 @@ and an offline installer test. The media suite uses generated surfaces
 to check both blur directions and compare every pixel outside the regions
 through a zoom, pan and reset. The disk space test fills a small disposable
 APFS image with generated video and decodes the shortened take.
-The live suite checks masked and sharp text
-in decoded recordings of test-owned windows. It needs an unlocked session
+The live suite checks masked and sharp text in decoded recordings of
+test-owned windows. It needs an unlocked session
 with Screen Recording access. `make test-audio` also plays a quiet stereo
 test signal from a test window. `make test-mic` includes those checks and
 two short microphone takes, which it discards after decoding. The paired

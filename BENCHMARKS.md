@@ -6,17 +6,17 @@ an Apple M5 Pro with 48 GiB of unified memory. The toolchain was Blood 0.0.19
 (#54f5e63e), Apple clang 21.0.0 and the macOS 26.5 SDK. No macOS 15 runtime,
 Intel machine or fresh user account was tested.
 
-## v0.3.0 recorder CPU and memory
+## v0.3.1 recorder CPU and memory
 
 <!-- usage:start -->
-The v0.3.0 arm64 executable is **384,864 bytes** after stripping and ad hoc
-signing (+16,592 bytes versus v0.2.0). On an Apple M5 Pro running macOS 26.5.2,
+The v0.3.1 arm64 executable is **385,408 bytes** after stripping and ad hoc
+signing (+544 bytes versus [v0.3.0](https://github.com/isthisben/clot/blob/v0.3.0/BENCHMARKS.md)). On an Apple M5 Pro running macOS 26.5.2,
 three six-second 1080p60 H.264 captures per mode gave these results with blur off.
 
 | Recorder | Median CPU | Peak CPU | Median RSS | Peak RSS |
 | --- | ---: | ---: | ---: | ---: |
-| Video only | 13.85% | 26.11% | 56.06 MiB | 56.75 MiB |
-| System audio | 17.70% | 25.86% | 61.10 MiB | 61.86 MiB |
+| Video only | 17.54% | 25.31% | 56.52 MiB | 57.08 MiB |
+| System audio | 18.18% | 26.26% | 61.75 MiB | 62.47 MiB |
 
 100% CPU means one logical core. Medians are the median of three run
 medians. Peaks are the highest individual samples across the three runs.
@@ -26,32 +26,31 @@ CPU is averaged over each roughly 125 ms interval.
 
 | Run | Audio | Median CPU | Peak CPU | Median RSS | Peak RSS | Fresh frames | Late frames |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | none | 13.93% | 20.20% | 56.06 MiB | 56.70 MiB | 355/360 | 0 |
-| 2 | system | 14.54% | 22.04% | 61.10 MiB | 61.66 MiB | 355/360 | 0 |
-| 3 | system | 17.70% | 22.23% | 61.04 MiB | 61.70 MiB | 355/360 | 0 |
-| 4 | none | 13.36% | 26.11% | 56.24 MiB | 56.75 MiB | 355/360 | 0 |
-| 5 | none | 13.85% | 21.78% | 55.83 MiB | 56.34 MiB | 354/360 | 0 |
-| 6 | system | 18.35% | 25.86% | 61.23 MiB | 61.86 MiB | 355/360 | 0 |
+| 1 | none | 17.83% | 22.91% | 56.52 MiB | 56.92 MiB | 354/360 | 0 |
+| 2 | system | 18.18% | 23.13% | 61.95 MiB | 62.47 MiB | 354/360 | 0 |
+| 3 | system | 19.56% | 24.43% | 61.75 MiB | 62.34 MiB | 354/360 | 0 |
+| 4 | none | 17.54% | 25.31% | 56.49 MiB | 56.77 MiB | 354/360 | 0 |
+| 5 | none | 17.25% | 21.91% | 56.52 MiB | 57.08 MiB | 354/360 | 0 |
+| 6 | system | 17.37% | 26.26% | 61.73 MiB | 62.28 MiB | 354/360 | 0 |
 
 All 2,160 video frames decoded with zero black frames or invalid timestamps.
 [Raw CPU, RSS and decode results](benchmarks/cpu-rss.json)
 
-SHA-256 of `dist/clot` is `c800bcc8c9ace4c9218d0c9e6fad82aee3aa5b5a3d56694c1ab63324391b1195`.
+SHA-256 of `dist/clot` is `6d506a2d93abef97fd6194bd21f07c4aca27a718e0e1743c02e601e9db11cff8`.
 
 ### Clean rebuild check
 
 A clean rebuild produced a byte-identical executable and archive.
-Repeating the six captures with a separate decode folder per take gave
-higher CPU medians in both modes. The README reports the first validated
-series above. These repeat measurements are separate.
+The table below shows a second set of six captures with that rebuild.
+The README reports the first validated series above.
 
 | Recorder | Median CPU | Peak CPU | Median RSS | Peak RSS |
 | --- | ---: | ---: | ---: | ---: |
-| Video only | 17.11% | 26.96% | 56.16 MiB | 56.78 MiB |
-| System audio | 21.18% | 28.17% | 61.25 MiB | 62.17 MiB |
+| Video only | 17.71% | 24.68% | 56.42 MiB | 57.00 MiB |
+| System audio | 19.36% | 27.52% | 61.67 MiB | 62.59 MiB |
 
 All 2,160 repeat frames decoded with valid timestamps.
-The recorder ran more than one frame interval late on 1 of 2,160 ticks.
+The recorder ran more than one frame interval late on 2 of 2,160 ticks.
 [Raw repeat measurements](benchmarks/cpu-rss-repeat.json)
 <!-- usage:end -->
 
@@ -63,11 +62,10 @@ positions and two clicks to a fresh `clot mcp` process. Blur was off.
 The fixture was quiet. System audio runs received ScreenCaptureKit PCM
 and encoded a stereo 48 kHz AAC track. No run opened the microphone.
 
-An initial series with the test window fully covered missed the original
-70% fresh-frame threshold, despite decoding all 360 frames per run. In a
-diagnostic repeat, one take used just 63 fresh images. For the published
-series, the test app left a 4 × 4 point corner on screen without taking
-focus. ScreenCaptureKit still captured the full 1120 × 670 point window.
+In [v0.3.0 testing](https://github.com/isthisben/clot/blob/v0.3.0/BENCHMARKS.md#method),
+fully covering the test window throttled its animation. As in that release,
+the test app left a 4 × 4 point corner on screen without taking focus.
+ScreenCaptureKit still captured the full 1120 × 670 point window.
 The decoder checked for the animated artwork and the first click zoom
 in each file. Every run had to pass the same freshness threshold.
 

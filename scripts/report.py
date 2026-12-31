@@ -161,8 +161,9 @@ def usage_report(binary, check):
         return (f"{row['median_cpu_pct']:.2f}% | {row['peak_cpu_pct']:.2f}% | "
                 f"{row['median_kib']/1024:.2f} MiB | {row['peak_kib']/1024:.2f} MiB")
 
-    summary = f"""The v0.3.0 arm64 executable is **{size:,} bytes** after stripping and ad hoc
-signing ({size - load('audio')['binary_bytes']:+,} bytes versus v0.2.0). On an {data['chip']} running macOS {data['os']},
+    version, = re.findall(r'(?m)^\s*version:\s*"([^"]+)"', (ROOT / "src/package.blood").read_text())
+    summary = f"""The v{version} arm64 executable is **{size:,} bytes** after stripping and ad hoc
+signing ({size - 384_864:+,} bytes versus [v0.3.0](https://github.com/isthisben/clot/blob/v0.3.0/BENCHMARKS.md)). On an {data['chip']} running macOS {data['os']},
 three six-second 1080p60 H.264 captures per mode gave these results with blur off.
 
 | Recorder | Median CPU | Peak CPU | Median RSS | Peak RSS |
@@ -183,9 +184,8 @@ CPU is averaged over each roughly 125 ms interval."""
               f"SHA-256 of `dist/clot` is `{digest}`.", "",
               "### Clean rebuild check", "",
               "A clean rebuild produced a byte-identical executable and archive.",
-              "Repeating the six captures with a separate decode folder per take gave",
-              "higher CPU medians in both modes. The README reports the first validated",
-              "series above. These repeat measurements are separate.", "",
+              "The table below shows a second set of six captures with that rebuild.",
+              "The README reports the first validated series above.", "",
               "| Recorder | Median CPU | Peak CPU | Median RSS | Peak RSS |",
               "| --- | ---: | ---: | ---: | ---: |",
               f"| Video only | {cells(rerun['none'])} |",
