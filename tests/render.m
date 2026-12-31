@@ -280,6 +280,7 @@ static int CheckLowSpace(NSString *dir) {
     struct statfs volume;
     assert(!statfs(dir.fileSystemRepresentation, &volume));
     assert(volume.f_blocks * volume.f_bsize <= 80 * 1024 * 1024);
+    CheckFailedOutput(dir);
     Settings *s = [Settings new];
     s.width = 2048;
     s.height = 1152;
@@ -301,7 +302,9 @@ static int CheckLowSpace(NSString *dir) {
         return 1;
     }
     assert(m.stoppedForSpace && m.written > 0 && m.written < limit && m.written == m.submitted);
-    CheckFailedOutput(dir);
+    // Finishing in place lets a recording use more than half the free space.
+    NSDictionary *file = [NSFileManager.defaultManager attributesOfItemAtPath:s.path error:NULL];
+    assert(file.fileSize * 2 > volume.f_bavail * volume.f_bsize);
     printf("%ld\n", m.written);
     return 0;
 }

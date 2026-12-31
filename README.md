@@ -227,11 +227,14 @@ If the destination becomes read-only, the verified movie can remain in its
 private staging folder. Paste the reported path into Finder’s **Go to Folder**
 dialog to open it.
 
-On macOS, clot can stop early with a warning to leave room to finish a
-playable file. If the volume fills before it can finish, the result is an
-error. When unfinished files remain, clot prints their directory and
-includes it as `staging_path` in JSON and MCP results. Those files may
-be unplayable.
+On macOS, clot checks free space before and during a take. It can stop
+early with a warning to leave room to finish a playable file. The MP4
+index goes at the end so saving doesn't need a second full copy. A player
+may need to download the whole file before playback starts.
+
+If the volume fills suddenly, the writer can still fail. When a nonempty
+unfinished movie survives, clot prints its directory and includes it as
+`staging_path` in JSON and MCP results. That file may be unplayable.
 
 ## Give an agent a camera
 
@@ -370,6 +373,7 @@ make bootstrap
 make release
 make test
 make test-media
+make test-disk-space
 make test-live
 make test-audio
 make benchmark-cpu
@@ -379,7 +383,9 @@ make benchmark
 `make test` runs Blood tests, native motion checks, malformed stdio requests
 and an offline installer test. The media suite uses generated surfaces
 to check both blur directions and compare every pixel outside the regions
-through a zoom, pan and reset. The live suite checks masked and sharp text
+through a zoom, pan and reset. The disk space test fills a small disposable
+APFS image with generated video and decodes the shortened take.
+The live suite checks masked and sharp text
 in decoded recordings of test-owned windows. It needs an unlocked session
 with Screen Recording access. `make test-audio` also plays a quiet stereo
 test signal from a test window. `make test-mic` includes those checks and

@@ -401,8 +401,6 @@ static CGEventRef Click(CGEventTapProxy proxy, CGEventType type, CGEventRef even
         stringWithFormat:@"◼ Stop clot%@  %02ld:%02ld:%02ld", _settings.audio & AudioMic ? @" + mic" : @"",
                          (long)(seconds / 60), (long)(seconds % 60), (long)(frame % _settings.fps)];
     [self samplePointer];
-    if (_captured != _lastCount) _fresh++;
-    _lastCount = _captured;
     double w = _settings.width, h = _settings.height;
     double factor = fmin(.89 * w / _bounds.size.width, .855 * h / _bounds.size.height);
     double bw = round(factor * _bounds.size.width), bh = round(factor * _bounds.size.height);
@@ -417,13 +415,17 @@ static CGEventRef Click(CGEventTapProxy proxy, CGEventType type, CGEventRef even
                         Step(&_panY, amount * VerticalFraming(_focus.y), 10.6, dt));
     _pointerVisible = _aim.x >= 0;
     if (_pointerVisible) {
-        _visible++;
         c.cursor = CGPointMake(Step(&_mouseX, _aim.x, 49, dt), Step(&_mouseY, _aim.y, 49, dt));
     }
     if (![_movie append:^BOOL(CVPixelBufferRef output) {
             return [self->_renderer paint:c from:self->_latest to:output];
-        }])
+        }]) {
         _done = YES;
+        return;
+    }
+    if (_pointerVisible) _visible++;
+    if (_captured != _lastCount) _fresh++;
+    _lastCount = _captured;
 }
 
 - (NSDictionary *)end {

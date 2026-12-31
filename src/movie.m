@@ -7,15 +7,12 @@
 #import <sys/stat.h>
 #import <unistd.h>
 
-static uint64_t StagingBytes(NSString *directory) {
-    NSFileManager *files = NSFileManager.defaultManager;
-    uint64_t size = 0;
-    for (NSString *entry in [files contentsOfDirectoryAtPath:directory error:NULL]) {
-        NSString *path = [directory stringByAppendingPathComponent:entry];
-        NSDictionary *info = [files attributesOfItemAtPath:path error:NULL];
-        if ([info.fileType isEqual:NSFileTypeRegular]) size += info.fileSize;
-    }
-    return size;
+static BOOL LowSpace(NSString *directory, uint64_t samples) {
+    struct statfs volume;
+    if (statfs(directory.fileSystemRepresentation, &volume)) return NO;
+    // Allow for queued data and the next check, plus a growing MP4 sample table.
+    uint64_t available = volume.f_bavail * volume.f_bsize;
+    return available <= 8 * 1024 * 1024 + 16 * samples;
 }
 
 static BOOL OutOfSpace(NSError *error) {
@@ -155,6 +152,10 @@ static void Encoded(void *ref, void *token, OSStatus status, VTEncodeInfoFlags f
     _privateDir = [NSFileManager.defaultManager stringWithFileSystemRepresentation:template
                                                                             length:strlen(template)];
     free(template);
+    if (LowSpace(_privateDir, 0)) {
+        self.failure = @"Not enough disk space to start recording.";
+        return self;
+    }
     _temp = [NSURL fileURLWithPath:[_privateDir stringByAppendingPathComponent:@"take.mp4"]];
     NSError *error = nil;
     _writer = [[AVAssetWriter alloc] initWithURL:_temp fileType:AVFileTypeMPEG4 error:&error];
@@ -170,7 +171,9 @@ static void Encoded(void *ref, void *token, OSStatus status, VTEncodeInfoFlags f
         }
         [_writer addInput:_sound.input];
     }
-    _writer.shouldOptimizeForNetworkUse = YES;
+    // Write the MP4 index at the end. Moving it to the front for progressive
+    // downloads can require a second full copy of the recording at finish.
+    _writer.shouldOptimizeForNetworkUse = NO;
     // The default 600-tick movie clock rounds the final duration at rates
     // such as 59 Hz, even when the video track has exact presentation times.
     _writer.movieTimeScale = settings.fps * 1000;
@@ -187,13 +190,7 @@ static void Encoded(void *ref, void *token, OSStatus status, VTEncodeInfoFlags f
     double now = Now();
     if (!_submitted || now < _nextSpaceCheck) return NO;
     _nextSpaceCheck = now + .25;
-    struct statfs volume;
-    if (statfs(_privateDir.fileSystemRepresentation, &volume)) return NO;
-    uint64_t available = volume.f_bavail * volume.f_bsize;
-    uint64_t staged = StagingBytes(_privateDir);
-    // The fast-start mux can hold the staged movie and the final file at once.
-    // Leave a margin for queued samples and the next capacity check.
-    return staged && available <= staged + 8 * 1024 * 1024;
+    return LowSpace(_privateDir, _submitted + _sound.written / 1024);
 }
 
 - (BOOL)append:(BOOL (^)(CVPixelBufferRef))paint {
@@ -375,8 +372,7 @@ static void Encoded(void *ref, void *token, OSStatus status, VTEncodeInfoFlags f
         VTCompressionSessionInvalidate(_vt);
         CFRelease(_vt);
     }
-    // AVAssetWriter can keep a sibling .sb- file while fast-start atoms are
-    // relocated. Dispose of the writer before removing its private staging area.
+    // Dispose of the writer before removing its private staging area.
     _track = nil;
     _writer = nil;
     if (_privateDir) [NSFileManager.defaultManager removeItemAtPath:_privateDir error:NULL];

@@ -39,7 +39,7 @@ test: release check .build/motion
 .build/fixture: tests/fixture.m src/demo.m src/clot.h | .build
 	$(CC) $(OBJC) tests/fixture.m src/demo.m $(NATIVE) -o $@
 
-.build/render-test: tests/render.m src/movie.m src/audio.m src/audio.h src/render.m src/demo.m src/targets.m src/clot.h src/composite.metal src/motion.h | .build
+.build/render-test: tests/render.m src/movie.m src/exclusive.h src/audio.m src/audio.h src/render.m src/demo.m src/targets.m src/clot.h src/composite.metal src/motion.h | .build
 	$(CC) $(OBJC) $(filter %.m,$^) $(NATIVE) -o $@
 
 .build/inspect: tests/inspect.m | .build
