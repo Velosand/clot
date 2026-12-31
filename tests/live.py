@@ -15,6 +15,12 @@ assert doctor["unlocked"] and doctor["screen_recording"] and doctor["hardware_h2
 checks = {}
 
 
+def keeps_display_awake(pid):
+    assertions = sp.check_output(["pmset", "-g", "assertions"], timeout=5).splitlines()
+    return any(f"pid {pid}(".encode() in line and b"PreventUserIdleDisplaySleep" in line
+               for line in assertions)
+
+
 def verify(label, data, frames=None, playback=False, motion=False, masked=None):
     folder = root / Path(data["path"]).stem if motion or masked is not None else None
     info = checked_take(data, expected=frames, playback=playback, folder=folder, label_edges=masked is not None)
@@ -40,6 +46,18 @@ demo = cli("demo", "--blur", ".10,0,.12,.09", "--duration", "1.8",
 assert demo["clicks"] == 1 and demo["input"] == "demo"
 verify("CLI built-in window with two blur regions", demo, 108, True, motion=True, masked=both)
 
+# Larger than any CGWindowID, including when the last digit is removed.
+digits = "4294967296123"
+with Fixture("--title", digits) as numbered:
+    take = cli("record", "--window", digits, "--duration", "0.4", "--out", root / "digits.mp4")
+    assert take["window_id"] == numbered.wid
+    verify("CLI exact numeric title", take, 24)
+    miss = cli("record", "--window", digits[:-1], "--duration", "0.4", "--out", root / "miss.mp4", check=False)
+    assert "No matching" in miss["error"]
+    with Fixture("--title", digits):
+        tie = cli("record", "--window", digits, "--duration", "0.4", "--out", root / "tie.mp4", check=False)
+        assert "Several windows" in tie["error"]
+
 with Fixture() as window:
     # Filter inside this process. No personal inventory is printed or retained.
     for _ in range(12):
@@ -55,9 +73,11 @@ with Fixture() as window:
                   "--fps", "24", "--blur", "0,0,.25,1", "--no-pointer", "--out", root / "by-title.mp4")
     assert by_name["window_id"] == window.wid and by_name["pointer_frames"] == 0
     verify("CLI exact title, static source", by_name, 18, masked={"Forma"})
-    by_id = cli("record", "--window", window.wid, "--duration", "1", "--theme", "macos",
-                "--res", "4k", "--codec", "hevc", "--out", root / "4k.mp4")
-    assert by_id["width"] == 3840 and by_id["input"] in ("event_tap", "mouse_counter")
+    with Fixture("--title", str(window.wid)):
+        by_id = cli("record", "--window", window.wid, "--duration", "1", "--theme", "macos",
+                    "--res", "4k", "--codec", "hevc", "--out", root / "4k.mp4")
+    assert by_id["window_id"] == window.wid and by_id["width"] == 3840
+    assert by_id["input"] in ("event_tap", "mouse_counter")
     verify("CLI ID, live mouse observer, 4K HEVC", by_id, 60, True)
 
     def interrupt_take(sig, label, target):
@@ -92,7 +112,9 @@ with Fixture() as window:
         assert len(approved) == 1 and approved[0]["window_id"] == window.wid
         c.call("start_recording", {"window_id": 4294967295}, fail=True)
         args = dict(window_id=window.wid, blur=blur, out="external.mp4")
+        assert not keeps_display_awake(c.p.pid)
         start = c.call("start_recording", args)
+        assert keeps_display_awake(c.p.pid)
         assert start["window_id"] == window.wid and not Path(start["path"]).exists()
         c.call("start_recording", {"demo": True}, fail=True)
         c.call("list_windows", {"pick": True}, fail=True)
@@ -110,6 +132,7 @@ with Fixture() as window:
                 assert select.select([window.p.stdout], [], [], 2)[0]
                 assert window.p.stdout.readline() == b"{}\n"
         data = c.call("stop_recording")
+        assert not keeps_display_awake(c.p.pid)
         assert data["recording_id"] == start["recording_id"] and data["clicks"] == 1
         assert data["input"] == "cues" and data["pointer_frames"] > 85 and "trace" not in data
         assert c.call("stop_recording") == data

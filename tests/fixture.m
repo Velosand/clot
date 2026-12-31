@@ -20,6 +20,7 @@ int main(int argc, const char **argv) {
         w.animationBehavior = NSWindowAnimationBehaviorNone;
         w.ignoresMouseEvents = YES;
         w.title = [NSString stringWithFormat:@"clot test %d", getpid()];
+        if (argc == 3 && !strcmp(argv[1], "--title")) w.title = @(argv[2]);
         Studio *v = [[Studio alloc] initWithFrame:NSMakeRect(0, 0, DemoW, DemoH)];
         w.contentView = v;
         v.wantsLayer = YES;

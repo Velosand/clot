@@ -271,9 +271,8 @@ static CGEventRef Click(CGEventTapProxy proxy, CGEventType type, CGEventRef even
     _requested = Now();
     _settings = settings;
     _limit = settings.duration > 0 ? MAX(1, llround(settings.duration * settings.fps)) : 0;
-    _activity =
-        [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep
-                                                     reason:@"Recording video"];
+    NSActivityOptions options = NSActivityUserInitiated | NSActivityIdleDisplaySleepDisabled;
+    _activity = [NSProcessInfo.processInfo beginActivityWithOptions:options reason:@"Recording video"];
     PrepareApp();
     _renderer = [[Renderer alloc] initWithBlur:settings.blur];
     if (!_renderer) _failure = @"Could not initialize Metal or the requested blur regions.";

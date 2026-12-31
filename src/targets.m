@@ -96,31 +96,32 @@ BOOL MatchApp(SCWindow *w, NSString *query) {
 
 SCWindow *Select(NSArray<SCWindow *> *windows, NSString *query, NSString **error) {
     if (!query.length) return Choose(windows, NO, error);
-    if ([query rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location ==
-        NSNotFound) {
+    NSCharacterSet *nonDigits = NSCharacterSet.decimalDigitCharacterSet.invertedSet;
+    BOOL numeric = [query rangeOfCharacterFromSet:nonDigits].location == NSNotFound;
+    if (numeric) {
+        long long wid = query.longLongValue;
         for (SCWindow *w in windows)
-            if (w.windowID == query.longLongValue) return w;
-    } else {
-        // Prefer exact app and title matches to partial matches. Never silently
-        // select one of several equally good candidates.
-        for (int pass = 0; pass < 2; pass++) {
-            SCWindow *hit = nil;
-            for (SCWindow *w in windows) {
-                BOOL match =
-                    pass
-                        ? ([w.title localizedCaseInsensitiveContainsString:query] ||
-                           [w.owningApplication.applicationName localizedCaseInsensitiveContainsString:query])
-                        : (MatchApp(w, query) ||
-                           (w.title.length && [w.title caseInsensitiveCompare:query] == NSOrderedSame));
-                if (!match) continue;
-                if (hit) {
-                    *error = @"Several windows match. Run clot windows and pass one ID.";
-                    return nil;
-                }
-                hit = w;
+            if (w.windowID == wid) return w;
+    }
+    // A missing ID can be an exact title, but never match it as a substring
+    // of an unrelated window. Reject ties at either level of specificity.
+    for (int pass = 0; pass < (numeric ? 1 : 2); pass++) {
+        SCWindow *hit = nil;
+        for (SCWindow *w in windows) {
+            BOOL match =
+                pass
+                    ? ([w.title localizedCaseInsensitiveContainsString:query] ||
+                       [w.owningApplication.applicationName localizedCaseInsensitiveContainsString:query])
+                    : (MatchApp(w, query) ||
+                       (w.title.length && [w.title caseInsensitiveCompare:query] == NSOrderedSame));
+            if (!match) continue;
+            if (hit) {
+                *error = @"Several windows match. Run clot windows and pass one ID.";
+                return nil;
             }
-            if (hit) return hit;
+            hit = w;
         }
+        if (hit) return hit;
     }
     *error = @"No matching on-screen window. Run clot windows to see available IDs.";
     return nil;
